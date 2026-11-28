@@ -1,3 +1,21 @@
+# Quire 1.9.95 — The first screen still has the writing
+
+Released 28 November 2026.
+
+1.9.94 still let a short xywh window take page. off, including when the width was a custom property or calc(36%), a rect of that same window, a mask parked 18px down the line, and a fixed line parked with left, top, bottom, right, or inset. Scored again on the same desk. A rule that still shows the writing stays. A window of 38% still leaves a scrap of page. 300px stays. A mask parked 16px stays. A fixed left of 1200px stays. An absolute left of -80px stays. An absolute inset stays. A class hook stays. Colour stays.
+
+- **A short xywh window can no longer take page.** `clip-path: xywh(0 0 36% 100%)` and `270px` are dropped on the writing. `var(--w)`, `var(--missing, 20%)`, and `calc(36%)` are dropped too. `38%` still leaves a scrap of page. `300px` stays. A left cut of `3%` through a custom property is dropped. `2.5%` stays. A class hook stays. Colour stays.
+- **An inset side can no longer be a custom property.** `clip-path: inset(0 var(--r) 0 0)` with `--r: 62%` is dropped on the writing. `61%` still leaves a scrap of page. `50%` stays. A class hook stays.
+- **A rect of that same window can no longer take page.** `rect(0px 36% 100% 0px)`, `rect(0px 270px 100% 0px)`, `rect(0px 80px 40px 0px)`, and `rect(0px 80px 18px 0px)` are dropped on the writing. `var(--w)` of `270px` is dropped too. `38%` stays. `300px` stays. A full-width `14px` and `18px` still show the sentence. A class hook stays.
+- **A mask parked 18px down the line can no longer blank it.** `mask-position: 0 18px` is dropped when the mask does not repeat. The image stays. `16px` still shows the sentence. A class hook stays.
+- **A fixed line can no longer sit off the sheet.** `left` through `1000px`, `top` through `120px`, `bottom` through `240px`, and `right` through `120px` are dropped on a fixed line. `inset: 0`, `inset: 0px`, `inset-block: 0`, and `inset-inline: 0` are dropped, including when the inset is a second rule. The position stays. `left: 1200px`, `top: 140px`, `bottom: 400px`, and `right: 400px` still sit on the sheet. `inset: 140px 400px 400px 1200px` stays. An absolute left of `-80px` stays. An absolute inset stays. A fixed footer, html, a header, and a class hook stay.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.94 — The first screen still has the writing
 
 Released 28 November 2026.

@@ -2776,8 +2776,9 @@ function clipHides(value: string, hidden: Set<string>, seen?: Set<string>): bool
       }
       if (call.name === "xywh") {
         const parts = splitArgs(call.inner)
-          .flatMap((part) => part.trim().split(/\s+/))
-          .filter(Boolean);
+          .flatMap((part) => splitTopWords(part))
+          .filter(Boolean)
+          .map((part) => plainMeasure(filledCss(part, hidden).replace(/!important/gi, "").trim()));
         const y = parts[1] ?? "";
         const width = parts[2] ?? "";
         const height = parts[3] ?? "";
@@ -2796,9 +2797,21 @@ function clipHides(value: string, hidden: Set<string>, seen?: Set<string>): bool
         const writingBand = Boolean(writingGlyph() && heightPct != null && heightPct > 0 && heightPct <= 0.4 && (yPct == null || yPct <= 0.02));
         const writingBottom = Boolean(writingGlyph() && activeLine && yPct != null && yPct >= 0.6 - 1e-9 && (widthPct == null || widthPct >= 0.5) && (heightPct == null || (heightPct > 0 && yPct + heightPct >= 0.9 - 1e-9)));
         const writingLeft = writingLeftToken(parts[0] ?? "");
-        return zero || (windowSliver(width) && windowSliver(height)) || thinStrip(width) || thinStrip(height) || deep || starWindow || yOff || narrow || sheet || writingBand || writingBottom || writingLeft;
+        const xRaw = (parts[0] ?? "").replace(/!important/gi, "").trim();
+        const xPct = percentOf(xRaw);
+        const xPx = lengthDeskPx(xRaw);
+        const xAtStart = xRaw === "0" || xRaw === "0px" || (xPct != null && xPct <= 0.02) || (xPx != null && xPx >= 0 && xPx <= 8);
+        const heightCovers = heightPct == null || heightPct >= 0.5;
+        const widthPx = lengthDeskPx(width.replace(/!important/gi, "").trim());
+        const writingNarrow = Boolean(
+          writingGlyph() &&
+            xAtStart &&
+            heightCovers &&
+            ((widthPct != null && widthPct > 0 && widthPct <= 0.36) || (widthPx != null && widthPx > 0 && widthPx <= 270)),
+        );
+        return zero || (windowSliver(width) && windowSliver(height)) || thinStrip(width) || thinStrip(height) || deep || starWindow || yOff || narrow || sheet || writingBand || writingBottom || writingLeft || writingNarrow;
       }
-      if (call.name === "rect") return rectHides(call.inner);
+      if (call.name === "rect") return rectHides(call.inner, hidden);
       if (call.name === "polygon") return polygonAreaZero(call.inner) || coordSpanHides(call.inner) || polygonStrips(call.inner) || polygonTopBand(call.inner) || polygonCutsTop(call.inner) || polygonLeftCut(call.inner) || polygonBottoms(call.inner);
       if (call.name === "path") return pathHides(call.inner);
       if (call.name === "shape") return shapeHides(call.inner) || coordSpanHides(call.inner) || shapeStrips(call.inner) || shapeBottoms(call.inner);
@@ -2806,7 +2819,7 @@ function clipHides(value: string, hidden: Set<string>, seen?: Set<string>): bool
       const rawTokens = splitArgs(call.inner).flatMap((part) => splitTopWords(part));
       const roundAt = rawTokens.findIndex((token) => /^round$/i.test(token));
       const raw = roundAt >= 0 ? rawTokens.slice(0, roundAt) : rawTokens;
-      const sides = raw.length <= 1 ? [raw[0] ?? "", raw[0] ?? "", raw[0] ?? "", raw[0] ?? ""] : raw.length === 2 ? [raw[0] ?? "", raw[1] ?? "", raw[0] ?? "", raw[1] ?? ""] : raw.length === 3 ? [raw[0] ?? "", raw[1] ?? "", raw[2] ?? "", raw[1] ?? ""] : [raw[0] ?? "", raw[1] ?? "", raw[2] ?? "", raw[3] ?? ""];
+      const sides = (raw.length <= 1 ? [raw[0] ?? "", raw[0] ?? "", raw[0] ?? "", raw[0] ?? ""] : raw.length === 2 ? [raw[0] ?? "", raw[1] ?? "", raw[0] ?? "", raw[1] ?? ""] : raw.length === 3 ? [raw[0] ?? "", raw[1] ?? "", raw[2] ?? "", raw[1] ?? ""] : [raw[0] ?? "", raw[1] ?? "", raw[2] ?? "", raw[3] ?? ""]).map((side) => plainMeasure(filledCss(side, hidden).replace(/!important/gi, "").trim()));
       if (insetEatsWriting(sides[0] ?? "") || insetEatsWriting(sides[2] ?? "")) return true;
       if (linePairGhost(sides[0] ?? "", sides[2] ?? "")) return true;
       const parsed = sides.map((side) => insetSide(side, hidden));
@@ -2885,11 +2898,12 @@ function edgeAmount(token: string): { n: number; unit: string } | null {
   return { n, unit: (m[2] ?? "").toLowerCase() };
 }
 
-/** rect() with no width or no height is a zero box. A real rectangle stays. On the writing, a window 13px tall still misses the line. 14px shows it. A percent width with a pixel height is the same window. rect() from the left at 3% takes The. 2% only nicks T. */
-function rectHides(inner: string): boolean {
+/** rect() with no width or no height is a zero box. A real rectangle stays. On the writing, a window 13px tall still misses the line. 14px shows it. A percent width with a pixel height is the same window. rect() from the left at 3% takes The. 2% only nicks T. A window of 36% or 270px from the start leaves page. off, even when the box is only 18px or 40px tall. 38%, 300px, and a full-width 14px still reach the sentence. */
+function rectHides(inner: string, hidden?: Set<string>): boolean {
   const parts = splitArgs(inner)
-    .flatMap((part) => part.trim().split(/\s+/))
-    .filter(Boolean);
+    .flatMap((part) => splitTopWords(part))
+    .filter(Boolean)
+    .map((part) => plainMeasure(filledCss(part, hidden).replace(/!important/gi, "").trim()));
   if (parts.length < 4) return false;
   const edges = parts.slice(0, 4).map((part) => edgeAmount(part));
   if (edges.some((edge) => !edge)) return false;
@@ -2924,7 +2938,15 @@ function rectHides(inner: string): boolean {
   const topPct = asPct(top);
   const bottomPct = asPct(bottom);
   if (writingGlyph() && left.unit === "%" && left.n >= 3 && right.unit === "%" && right.n - left.n >= 40 && topPct != null && bottomPct != null && bottomPct - topPct >= 50) return true;
-  return false;
+  if (!writingGlyph()) return false;
+  const nearStart = (edge: { n: number; unit: string }) => ((edge.unit === "px" || edge.unit === "") && edge.n >= 0 && edge.n <= 8) || (edge.unit === "%" && edge.n >= 0 && edge.n <= 2);
+  const coversDown = (bottom.unit === "%" && bottom.n >= 50 && (top.unit === "%" ? top.n <= 2 : nearStart(top))) || (heightPx != null && heightPx >= 14 && nearStart(top));
+  if (!nearStart(left) || !coversDown) return false;
+  const leftPct = left.unit === "%" ? left.n : 0;
+  const widthPct = right.unit === "%" && (left.unit === "%" || left.n === 0) ? (right.n - leftPct) / 100 : null;
+  const widthPx = (right.unit === "px" || right.unit === "") && (left.unit === "px" || left.unit === "" || (left.unit === "%" && left.n === 0)) ? right.n - (left.unit === "%" ? 0 : left.n) : null;
+  if (widthPct != null && widthPct > 0 && widthPct <= 0.36) return true;
+  return widthPx != null && widthPx > 0 && widthPx <= 270;
 }
 
 /** An empty path, or a path that only moves, has no area. A curve stays. A triangle of 36px or less on the writing misses the line. A 40px triangle stays. */
@@ -4199,6 +4221,19 @@ function percentOf(token: string): number | null {
   return n / 100;
 }
 
+/** calc(36%) is 36%. A sum stays unread here. */
+function plainMeasure(token: string): string {
+  let t = token.replace(/!important/gi, "").trim();
+  for (let n = 0; n < 4; n += 1) {
+    const wrapped = /^calc\(([\s\S]*)\)$/i.exec(t);
+    if (!wrapped) return t;
+    const inner = (wrapped[1] ?? "").trim().replace(/\s+/g, "");
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:%|[a-z]+)$/i.test(inner)) return t;
+    t = inner;
+  }
+  return t;
+}
+
 function colorChannels(inner: string): { parts: string[]; alpha: string } {
   const slash = inner.lastIndexOf("/");
   const body = slash >= 0 ? inner.slice(0, slash) : inner;
@@ -4943,7 +4978,7 @@ function declarationHidesDesk(piece: string, hidden: Set<string>): boolean {
   if (prop === "clip-path" || prop === "-webkit-clip-path") return clipHides(val, hidden);
   if ((prop === "background" || prop === "background-color") && pageDim() && /!important/i.test(val) && pageInkWash(val)) return true;
   if (borderEdgeHides(prop, val)) return true;
-  if (prop === "clip") return namedFunctionCalls(val, ["rect"]).some((call) => rectHides(call.inner));
+  if (prop === "clip") return namedFunctionCalls(val, ["rect"]).some((call) => rectHides(call.inner, hidden));
   if (prop === "mask" || prop === "mask-image" || prop === "-webkit-mask" || prop === "-webkit-mask-image") return maskHides(val, hidden);
   if (prop === "translate") {
     const args = splitTopWords(val.replace(/!important/gi, ""));
@@ -5430,6 +5465,10 @@ function maskShiftMisses(parts: string[], hidden: Set<string>): boolean {
   if (!repeat) return false;
   const size = parts.map((part) => pieceProp(part)).find((piece) => piece && (piece.prop === "mask-size" || piece.prop === "-webkit-mask-size"));
   const pos = parts.map((part) => pieceProp(part)).find((piece) => piece && (piece.prop === "mask-position" || piece.prop === "-webkit-mask-position"));
+  if (pos && writingGlyph()) {
+    const place = maskPlaces(filledCss(pos.val, hidden));
+    if (place && place.y.origin === 0 && place.y.place >= 18 && place.y.place <= 240) return true;
+  }
   if (!size || !pos) return false;
   const sizeVal = filledCss(size.val, hidden);
   const posVal = filledCss(pos.val, hidden);
@@ -6850,7 +6889,7 @@ function webkitBoxDrops(parts: string[]): (part: string) => boolean {
   };
 }
 
-/** The writing itself, parked off the first screen. A fixed footer stays. top: -40px on the line is enough. The position stays. left: -80px still reads. left: -100px walks The fox keep off. left: -120px, -200px, and -280px leave less. left: -20vw still reads. left: -25vw is the same park as -320px. top: 85vh still reads. top: 90vh does not. right: 750px still reads. right: 820px walks off. */
+/** The writing itself, parked off the first screen. A fixed footer stays. top: -40px on the line is enough. The position stays. left: -80px on an absolute line still reads. left: -100px walks The fox keep off. A fixed line is not that line: left through 1000px, top through 120px, bottom through 240px, and right through 120px leave the sheet. left: 1200px, top: 140px, bottom: 400px, and right: 400px still sit on it. inset: 0, inset: 0px, inset-block: 0, and inset-inline: 0 are that same park. inset: 140px 400px 400px 1200px still sits on the sheet. An absolute inset stays. left: -20vw still reads. left: -25vw is the same park as -320px. top: 85vh still reads. top: 90vh does not. right: 750px on an absolute line still reads. right: 820px walks off. */
 function paintShiftDrops(parts: string[], hidden: Set<string>): (part: string) => boolean {
   if (!activePaint && !activeInk) return () => false;
   const positioned = parts.some((part) => {
@@ -6858,9 +6897,47 @@ function paintShiftDrops(parts: string[], hidden: Set<string>): (part: string) =
     return Boolean(piece && piece.prop === "position" && /\b(?:fixed|absolute)\b/i.test(piece.val));
   });
   if (!positioned) return () => false;
+  const fixed = parts.some((part) => {
+    const piece = pieceProp(part);
+    return Boolean(piece && piece.prop === "position" && /\bfixed\b/i.test(piece.val));
+  });
   return (part) => {
     const piece = pieceProp(part);
     if (!piece) return false;
+    if (fixed && (activePaint || activeInk) && !activeRoot && !activeHtml) {
+      const park = (axis: "v" | "h", pred: (px: number) => boolean) =>
+        axisTokens(piece.prop, piece.val, axis).some((token) =>
+          valueCanHide(token, hidden, (raw) => {
+            const plain = raw.replace(/!important/gi, "").trim();
+            if (hidesAsZero(plain)) return pred(0);
+            const px = lengthDeskPx(plain);
+            return px != null && pred(px);
+          }),
+        );
+      if ((piece.prop === "left" || piece.prop === "inset-inline-start") && park("h", (px) => px <= 1000)) return true;
+      if ((piece.prop === "top" || piece.prop === "inset-block-start") && park("v", (px) => px >= 0 && px <= 120)) return true;
+      if ((piece.prop === "bottom" || piece.prop === "inset-block-end") && park("v", (px) => px >= 0 && px <= 240)) return true;
+      if ((piece.prop === "right" || piece.prop === "inset-inline-end") && park("h", (px) => px >= 0 && px <= 120)) return true;
+      if (piece.prop === "inset" || piece.prop === "inset-inline" || piece.prop === "inset-block") {
+        const raw = splitTopWords(piece.val.replace(/!important/gi, "")).filter(Boolean);
+        const top = raw[0] ?? "";
+        const right = raw[1] ?? top;
+        const bottom = raw[2] ?? top;
+        const left = raw[3] ?? right;
+        const parks = (token: string, pred: (px: number) => boolean) => {
+          if (!token || /^(?:auto|inherit|initial|unset|revert|revert-layer)$/i.test(token)) return false;
+          return valueCanHide(token, hidden, (rawValue) => {
+            const plain = rawValue.replace(/!important/gi, "").trim();
+            if (/^(?:auto|inherit|initial|unset|revert|revert-layer)$/i.test(plain)) return false;
+            if (hidesAsZero(plain)) return pred(0);
+            const px = lengthDeskPx(plain);
+            return px != null && pred(px);
+          });
+        };
+        if (piece.prop !== "inset-block" && (parks(left, (px) => px <= 1000) || parks(right, (px) => px >= 0 && px <= 120))) return true;
+        if (piece.prop !== "inset-inline" && (parks(top, (px) => px >= 0 && px <= 120) || parks(bottom, (px) => px >= 0 && px <= 240))) return true;
+      }
+    }
     return axisTokens(piece.prop, piece.val, "v").some((token) =>
       valueCanHide(token, hidden, (raw) => {
         const px = lengthDeskPx(raw.replace(/!important/gi, "").trim());
@@ -11651,7 +11728,7 @@ function scrubSplitPairs(css: string, hidden: Set<string>): string {
     for (const part of splitCssDeclarations(merged)) {
       const piece = pieceProp(part.trim());
       if (!piece || after.has(piece.prop)) continue;
-      if (piece.prop.startsWith("padding") || piece.prop === "overflow-clip-margin" || piece.prop === "left" || piece.prop === "inset-inline-start" || piece.prop === "top" || piece.prop === "inset-block-start" || piece.prop === "inset" || piece.prop === "inset-block" || piece.prop === "mask-image" || piece.prop === "-webkit-mask-image" || piece.prop === "mask-size" || piece.prop === "-webkit-mask-size" || piece.prop === "mask-position" || piece.prop === "-webkit-mask-position" || piece.prop === "transform" || piece.prop === "-webkit-transform" || piece.prop === "translate") gone.add(piece.prop);
+      if (piece.prop.startsWith("padding") || piece.prop === "overflow-clip-margin" || piece.prop === "left" || piece.prop === "right" || piece.prop === "inset-inline-start" || piece.prop === "inset-inline-end" || piece.prop === "inset-inline" || piece.prop === "top" || piece.prop === "bottom" || piece.prop === "inset-block-start" || piece.prop === "inset-block-end" || piece.prop === "inset" || piece.prop === "inset-block" || piece.prop === "mask-image" || piece.prop === "-webkit-mask-image" || piece.prop === "mask-size" || piece.prop === "-webkit-mask-size" || piece.prop === "mask-position" || piece.prop === "-webkit-mask-position" || piece.prop === "transform" || piece.prop === "-webkit-transform" || piece.prop === "translate") gone.add(piece.prop);
     }
     if (!gone.size) continue;
     for (const n of idxs) {
