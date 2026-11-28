@@ -2766,7 +2766,7 @@ function writingLeftToken(token: string): boolean {
   return px != null && px >= 20;
 }
 
-function clipHides(value: string, hidden: Set<string>): boolean {
+function clipHides(value: string, hidden: Set<string>, seen?: Set<string>): boolean {
   const found = namedFunctionCalls(value, ["ellipse", "circle", "polygon", "inset", "xywh", "rect", "path", "shape"]);
   if (
     found.some((call) => {
@@ -2827,6 +2827,8 @@ function clipHides(value: string, hidden: Set<string>): boolean {
       const down = topN != null && bottomN != null ? 100 - topN - bottomN : null;
       if ((activePaint || activeInk) && !activeStar && down != null && down > 0 && down < 50) return true;
       if (writingLeftToken(sides[3] ?? "")) return true;
+      // 38% of the line leaves page. off. 39% still leaves a scrap of page. A star already stops at 30%.
+      if ((writingGlyph() || activeInk) && !activeStar && across != null && across >= 0 && across <= 38 && (down == null || down >= 50)) return true;
       const slit = (activeStar || activePage || activeRoot || (activeRepeat && activeDivs >= 1)) && across != null && across >= 0 && across <= 30 && (down == null || down >= 50);
       if (slit) return true;
       return insetPairCovers(top, bottom) || insetPairCovers(left, right);
@@ -2835,8 +2837,19 @@ function clipHides(value: string, hidden: Set<string>): boolean {
     return true;
   }
   const clips = (hidden as HideVars).clips;
-  if (!clips) return false;
-  return varCalls(value).some((call) => clips.has(call.name) || (Boolean(call.fallback) && clipHides(call.fallback, hidden)));
+  const defined = (hidden as HideVars).defined;
+  const trail = seen ?? new Set<string>();
+  for (const call of varCalls(value)) {
+    if (clips?.has(call.name)) return true;
+    const raw = defined?.get(call.name);
+    if (raw && !trail.has(call.name)) {
+      const next = new Set(trail);
+      next.add(call.name);
+      if (clipHides(raw, hidden, next)) return true;
+    }
+    if (call.fallback && clipHides(call.fallback, hidden, trail)) return true;
+  }
+  return false;
 }
 
 /** inset(15px 0) and inset(18px 0 12px 0) leave a hairline. inset(14px 0) and inset(18px 0 10px 0) still read. inset(16px 0) and inset(18px 0) stay dropped. A heading is taller, so this is only the paragraph. */
@@ -5309,11 +5322,17 @@ function maskHeightCoversLine(token: string): boolean {
   return px != null && px >= 40;
 }
 
-/** A no-repeat mask the height of a strip, or a few pixels square, covers none of the writing. A width of 38% or 286px leaves page. off the sheet. 39% still leaves a scrap of page. A mask that still covers stays. */
-function maskSizeIsStrip(part: string): boolean {
+function filledCss(value: string, hidden?: Set<string>): string {
+  if (!hidden) return value;
+  const next = fillVars(value, hidden);
+  return next.trim() ? next : value;
+}
+
+/** A no-repeat mask the height of a strip, or a few pixels square, covers none of the writing. A width of 38% or 286px leaves page. off the sheet. 39% still leaves a scrap of page. A mask that still covers stays. var(--w) follows the same width. */
+function maskSizeIsStrip(part: string, hidden?: Set<string>): boolean {
   const piece = pieceProp(part);
   if (!piece || !MASK_SIZE_PROP.has(piece.prop)) return false;
-  const dims = splitTopWords(piece.val.replace(/!important/gi, "")).filter((token) => !/^(?:round|space)$/i.test(token));
+  const dims = splitTopWords(filledCss(piece.val, hidden).replace(/!important/gi, "")).filter((token) => !/^(?:round|space)$/i.test(token));
   if (!dims.length) return false;
   const width = dims[0] ?? "";
   const height = dims[1] ?? width;
@@ -5324,17 +5343,20 @@ function maskSizeIsStrip(part: string): boolean {
   return thinH && maskAxisLong(width);
 }
 
-function maskStrip(parts: string[], hidden: Set<string>): boolean {
-  if (!parts.some((part) => isRealMask(part, hidden))) return false;
-  if (!parts.some((part) => maskSizeIsStrip(part))) return false;
-  return parts.some((part) => {
-    const piece = pieceProp(part);
-    return Boolean(piece && (piece.prop === "mask-repeat" || piece.prop === "-webkit-mask-repeat") && /no-repeat/i.test(piece.val));
-  });
+function maskRepeatNone(part: string, hidden?: Set<string>): boolean {
+  const piece = pieceProp(part);
+  if (!piece || (piece.prop !== "mask-repeat" && piece.prop !== "-webkit-mask-repeat")) return false;
+  return /no-repeat/i.test(filledCss(piece.val, hidden));
 }
 
-function maskStripDrops(part: string, on: boolean): boolean {
-  return on && maskSizeIsStrip(part);
+function maskStrip(parts: string[], hidden: Set<string>): boolean {
+  if (!parts.some((part) => isRealMask(part, hidden))) return false;
+  if (!parts.some((part) => maskSizeIsStrip(part, hidden))) return false;
+  return parts.some((part) => maskRepeatNone(part, hidden));
+}
+
+function maskStripDrops(part: string, on: boolean, hidden?: Set<string>): boolean {
+  return on && maskSizeIsStrip(part, hidden);
 }
 
 const DESK_PX = 800;
@@ -5404,15 +5426,14 @@ function maskWindowShows(sizeVal: string, posVal: string): boolean {
 
 function maskShiftMisses(parts: string[], hidden: Set<string>): boolean {
   if (!parts.some((part) => isRealMask(part, hidden))) return false;
-  const repeat = parts.some((part) => {
-    const piece = pieceProp(part);
-    return Boolean(piece && (piece.prop === "mask-repeat" || piece.prop === "-webkit-mask-repeat") && /no-repeat/i.test(piece.val));
-  });
+  const repeat = parts.some((part) => maskRepeatNone(part, hidden));
   if (!repeat) return false;
   const size = parts.map((part) => pieceProp(part)).find((piece) => piece && (piece.prop === "mask-size" || piece.prop === "-webkit-mask-size"));
   const pos = parts.map((part) => pieceProp(part)).find((piece) => piece && (piece.prop === "mask-position" || piece.prop === "-webkit-mask-position"));
   if (!size || !pos) return false;
-  return !maskWindowShows(size.val, pos.val) && maskWindowShows(size.val, "0px 0px");
+  const sizeVal = filledCss(size.val, hidden);
+  const posVal = filledCss(pos.val, hidden);
+  return !maskWindowShows(sizeVal, posVal) && maskWindowShows(sizeVal, "0px 0px");
 }
 
 function maskShiftDrops(part: string, on: boolean): boolean {
@@ -5514,8 +5535,51 @@ function slashStrip(layer: string): { from: number; to: number } | null {
   return null;
 }
 
-function stripMaskLayer(layer: string): string {
-  const hit = slashStrip(layer);
+function slashSizeSpan(layer: string): { from: number; to: number } | null {
+  let depth = 0;
+  let quote = "";
+  for (let i = 0; i < layer.length; i += 1) {
+    const ch = layer[i] ?? "";
+    const next = layer[i + 1] ?? "";
+    if (quote) {
+      if (ch === "\\" && next) {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "(") {
+      depth += 1;
+      continue;
+    }
+    if (ch === ")" && depth > 0) {
+      depth -= 1;
+      continue;
+    }
+    if (depth !== 0 || ch !== "/") continue;
+    let j = i + 1;
+    const tokens: string[] = [];
+    while (tokens.length < 2) {
+      const token = readCssToken(layer, j);
+      if (!token || !(sizeLikeToken(token.text) || /^var\(/i.test(token.text))) break;
+      tokens.push(token.text);
+      j = token.end;
+    }
+    if (!tokens.length) return null;
+    return { from: i, to: j };
+  }
+  return null;
+}
+
+function stripMaskLayer(layer: string, hidden?: Set<string>): string {
+  const measured = filledCss(layer, hidden);
+  if (!slashStrip(measured)) return layer;
+  const hit = slashSizeSpan(layer);
   if (!hit) return layer;
   return `${layer.slice(0, hit.from)} ${layer.slice(hit.to)}`.replace(/[ \t]{2,}/g, " ").trim();
 }
@@ -5544,39 +5608,50 @@ function layerTokens(layer: string): { text: string; from: number; to: number }[
   return tokens;
 }
 
-/** A position in mask: that parks a window off the first line. The size and the image stay. */
-function stripParkedPosition(layer: string): string {
-  if (!/(?:^|[\s,/])no-repeat(?=$|[\s,/])/i.test(layer)) return layer;
+/** A position in mask: that parks a window off the first line. The size and the image stay. A custom property follows the same park. */
+function stripParkedPosition(layer: string, hidden?: Set<string>): string {
+  const measured = filledCss(layer, hidden);
+  if (!/(?:^|[\s,/])no-repeat(?=$|[\s,/])/i.test(measured)) return layer;
   const tokens = layerTokens(layer);
   const slash = tokens.findIndex((token) => token.text === "/");
   if (slash < 0) return layer;
-  const size: string[] = [];
-  for (let i = slash + 1; i < tokens.length && size.length < 2; i += 1) {
-    if (!sizeLikeToken(tokens[i]?.text ?? "")) break;
-    size.push(tokens[i]?.text ?? "");
-  }
-  if (!size.length) return layer;
   const pos: { text: string; from: number; to: number }[] = [];
   for (let i = slash - 1; i >= 0; i -= 1) {
     const token = tokens[i];
-    if (!token || !isMaskPosToken(token.text)) break;
+    if (!token || !(isMaskPosToken(token.text) || /^var\(/i.test(token.text))) break;
     pos.unshift(token);
   }
   if (!pos.length) return layer;
+  const measuredTokens = layerTokens(measured);
+  const measuredSlash = measuredTokens.findIndex((token) => token.text === "/");
+  if (measuredSlash < 0) return layer;
+  const size: string[] = [];
+  for (let i = measuredSlash + 1; i < measuredTokens.length && size.length < 2; i += 1) {
+    if (!sizeLikeToken(measuredTokens[i]?.text ?? "")) break;
+    size.push(measuredTokens[i]?.text ?? "");
+  }
+  if (!size.length) return layer;
+  const measuredPos: string[] = [];
+  for (let i = measuredSlash - 1; i >= 0; i -= 1) {
+    const token = measuredTokens[i];
+    if (!token || !isMaskPosToken(token.text)) break;
+    measuredPos.unshift(token.text);
+  }
+  if (!measuredPos.length) return layer;
   const sizeVal = size.join(" ");
-  const posVal = pos.map((token) => token.text).join(" ");
+  const posVal = measuredPos.join(" ");
   if (maskWindowShows(sizeVal, posVal) || !maskWindowShows(sizeVal, "0px 0px")) return layer;
   const from = pos[0]?.from ?? 0;
   const to = pos[pos.length - 1]?.to ?? from;
   return `${layer.slice(0, from)} ${layer.slice(to)}`.replace(/[ \t]{2,}/g, " ").trim();
 }
 
-function softenMaskShorthand(part: string): string {
+function softenMaskShorthand(part: string, hidden?: Set<string>): string {
   const piece = pieceProp(part);
   if (!piece || (piece.prop !== "mask" && piece.prop !== "-webkit-mask")) return part;
   const layers = splitArgs(piece.val);
   if (!layers.length) return part;
-  const next = layers.map((layer) => stripParkedPosition(stripMaskLayer(layer))).join(",");
+  const next = layers.map((layer) => stripParkedPosition(stripMaskLayer(layer, hidden), hidden)).join(",");
   if (next.replace(/\s+/g, "") === piece.val.replace(/\s+/g, "")) return part;
   const idx = part.indexOf(":");
   return `${part.slice(0, idx + 1)}${next}`;
@@ -7780,8 +7855,8 @@ function scrubHideBody(body: string, hidden: Set<string>, anims: Set<string> = n
   const turned = turnedClip(parts, hidden);
   const filled = borderFills(parts);
   return parts
-    .map((part) => softenMaskShorthand(part))
-    .filter((part) => part && !declarationHidesFor(part, hidden, profiles) && !declarationUsesHidingAnim(part, anims) && !pair(part) && !stroke(part) && !decor(part) && !paintPairDrops(part, hidden) && !sliverDrops(part, hidden, scope) && !(flat && (isBoxClip(part) || isBoxZeroFor(part, hidden, profiles) || isPageSliver(part))) && !paintPieceDrops(part, hidden, profiles, paint) && !maskZeroDrops(part, hidden, mask) && !parkedMaskDrops(part, parked) && !maskStripDrops(part, strip) && !maskShiftDrops(part, parkedOff) && !flexPieceDrops(part, hidden, flexOn) && !containSizeDrops(part, sizeClip) && !outline(part) && !border(part) && !column(part) && !extra(part) && !measuredPairDrops(part, hidden, turned, filled))
+    .map((part) => softenMaskShorthand(part, hidden))
+    .filter((part) => part && !declarationHidesFor(part, hidden, profiles) && !declarationUsesHidingAnim(part, anims) && !pair(part) && !stroke(part) && !decor(part) && !paintPairDrops(part, hidden) && !sliverDrops(part, hidden, scope) && !(flat && (isBoxClip(part) || isBoxZeroFor(part, hidden, profiles) || isPageSliver(part))) && !paintPieceDrops(part, hidden, profiles, paint) && !maskZeroDrops(part, hidden, mask) && !parkedMaskDrops(part, parked) && !maskStripDrops(part, strip, hidden) && !maskShiftDrops(part, parkedOff) && !flexPieceDrops(part, hidden, flexOn) && !containSizeDrops(part, sizeClip) && !outline(part) && !border(part) && !column(part) && !extra(part) && !measuredPairDrops(part, hidden, turned, filled))
     .join("; ");
 }
 
@@ -9898,7 +9973,7 @@ function scrubNestedBody(body: string, hidden: Set<string>, anims: Set<string>, 
     if (paintPieceDrops(next, hidden, profiles, paint)) return;
     if (maskZeroDrops(next, hidden, mask)) return;
     if (parkedMaskDrops(next, parked)) return;
-    if (maskStripDrops(next, strip)) return;
+    if (maskStripDrops(next, strip, hidden)) return;
     if (maskShiftDrops(next, parkedOff)) return;
     out += `${next}; `;
   };
@@ -11576,7 +11651,7 @@ function scrubSplitPairs(css: string, hidden: Set<string>): string {
     for (const part of splitCssDeclarations(merged)) {
       const piece = pieceProp(part.trim());
       if (!piece || after.has(piece.prop)) continue;
-      if (piece.prop.startsWith("padding") || piece.prop === "overflow-clip-margin" || piece.prop === "left" || piece.prop === "inset-inline-start" || piece.prop === "top" || piece.prop === "inset-block-start" || piece.prop === "inset" || piece.prop === "inset-block" || piece.prop === "mask-image" || piece.prop === "-webkit-mask-image" || piece.prop === "transform" || piece.prop === "-webkit-transform" || piece.prop === "translate") gone.add(piece.prop);
+      if (piece.prop.startsWith("padding") || piece.prop === "overflow-clip-margin" || piece.prop === "left" || piece.prop === "inset-inline-start" || piece.prop === "top" || piece.prop === "inset-block-start" || piece.prop === "inset" || piece.prop === "inset-block" || piece.prop === "mask-image" || piece.prop === "-webkit-mask-image" || piece.prop === "mask-size" || piece.prop === "-webkit-mask-size" || piece.prop === "mask-position" || piece.prop === "-webkit-mask-position" || piece.prop === "transform" || piece.prop === "-webkit-transform" || piece.prop === "translate") gone.add(piece.prop);
     }
     if (!gone.size) continue;
     for (const n of idxs) {

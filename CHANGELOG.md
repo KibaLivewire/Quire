@@ -1,3 +1,20 @@
+# Quire 1.9.94 — The first screen still has the writing
+
+Released 28 November 2026.
+
+1.9.93 still let a custom property carry a no-repeat mask that stops short of the line, the same short mask when the size sat in a second rule, a parked window of that mask when the position was a custom property or a second rule, and a clip that left 38% of the line. Scored again on the same desk. A rule that still shows the writing stays. A mask of 39% still leaves a scrap of page. 40% stays. A repeated mask stays. 300px stays. A clip of 39% stays. A class hook stays. Colour stays.
+
+- **A custom property can no longer shorten a no-repeat mask.** `mask-size: var(--w)` with `--w: 12%`, `38%`, or `286px` is dropped on the writing. The same width in `mask` and `-webkit-mask-size` is dropped too. `39%` still leaves a scrap of page. `40%` stays. `300px` stays. A repeated mask stays. A class hook stays.
+- **A parked window can no longer be aimed with a custom property.** `mask-position: var(--x)` with `--x: 200%` on a 39% or 40% no-repeat mask is dropped. The size stays. The same park in the `mask` shorthand is dropped. A position of `0` stays.
+- **Two rules can no longer build that mask between them.** `mask-size: 18%`, `38%`, and `286px` are dropped when another `p` rule holds the image and `no-repeat`. `mask-position: 220%` is dropped when the size is in the other rule. `39%` and `40%` stay. A class hook stays.
+- **A clip that leaves 38% of the line can no longer take page.** `clip-path: inset(0 62% 0 0)` is dropped on the writing. `var(--c)` set to that inset is dropped too. `inset(0 61% 0 0)` still leaves a scrap of page. `50%` stays. A class hook stays. Colour stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.93 — The first screen still has the writing
 
 Released 27 November 2026.
