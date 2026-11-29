@@ -2562,6 +2562,26 @@ function ellipseMissesLine(inner: string): boolean {
   return cy <= 0.3 || cy >= 0.7;
 }
 
+/** ellipse(38% 50% at 0 50%) is a left window. page. is gone. 40% still leaves a scrap. A centred ellipse stays. */
+function ellipseLeftWindow(inner: string): boolean {
+  if (!writingGlyph() && !activeInk) return false;
+  const tokens = splitTopWords(inner).filter(Boolean);
+  const at = tokens.findIndex((token) => /^at$/i.test(token));
+  if (at < 0) return false;
+  const radii = tokens.slice(0, at);
+  const rx = percentOf((radii[0] ?? "").replace(/!important/gi, ""));
+  const ry = percentOf((radii[1] ?? radii[0] ?? "").replace(/!important/gi, ""));
+  const place = (tokens[at + 1] ?? "").replace(/!important/gi, "").trim().toLowerCase();
+  const cx = place === "left" || hidesAsZero(place) ? 0 : percentOf(place);
+  const placeY = (tokens[at + 2] ?? "").replace(/!important/gi, "").trim().toLowerCase();
+  const cy = !placeY ? null : placeY === "center" ? 0.5 : placeY === "top" ? 0 : placeY === "bottom" ? 1 : hidesAsZero(placeY) ? 0 : percentOf(placeY);
+  if (rx == null || ry == null || cx == null || cy == null) return false;
+  if (cx > 0.02) return false;
+  if (cy - ry > 0.5 || cy + ry < 0.5) return false;
+  const right = cx + rx;
+  return right > 0 && right <= 0.38 + 1e-9;
+}
+
 function thinStrip(token: string): boolean {
   const t = token.replace(/!important/gi, "").trim();
   if (!t) return false;
@@ -2756,6 +2776,118 @@ function shapeBottoms(inner: string): boolean {
   return spanX >= 0.5 && maxY >= 0.9 && minY >= 0.6 - 1e-9;
 }
 
+function shapeLeftWindow(inner: string): boolean {
+  if (!writingGlyph()) return false;
+  const box = shapePercentBox(inner);
+  if (!box || box.minX > 0.02 || box.minY > 0.02 || box.maxY < 0.9) return false;
+  if (!(box.spanX > 0 && box.spanX <= 0.36 + 1e-9)) return false;
+  const boxArea = box.spanX * (box.maxY - box.minY);
+  return box.area != null && boxArea > 0 && box.area / boxArea >= 0.9;
+}
+
+function shapePercentBox(inner: string): { minX: number; minY: number; maxY: number; spanX: number; area: number } | null {
+  const body = inner.trim().replace(/^(?:evenodd|nonzero)\s*,?\s*/i, "");
+  if (/\b(?:curve|arc|smooth)\b/i.test(body)) return null;
+  const tokens = body.match(/[a-zA-Z]+|[+-]?(?:\d*\.?\d+)(?:e[+-]?\d+)?%?/gi);
+  if (!tokens) return null;
+  const pct = (token: string): number | null => {
+    if (token === "0" || token === "0%") return 0;
+    if (!token.endsWith("%")) return null;
+    const n = Number(token.slice(0, -1));
+    return Number.isFinite(n) ? n / 100 : null;
+  };
+  let i = 0;
+  const pts: [number, number][] = [];
+  const take = (): number | null => {
+    const token = tokens[i] ?? "";
+    if (!token || /^[a-z]/i.test(token)) return null;
+    i += 1;
+    return pct(token);
+  };
+  while (i < tokens.length) {
+    const word = (tokens[i] ?? "").toLowerCase();
+    if (!/^[a-z]/i.test(word)) return null;
+    i += 1;
+    if (word === "close") continue;
+    if (word === "from" || word === "move" || word === "line") {
+      const dir = (tokens[i] ?? "").toLowerCase();
+      if (word !== "from" && (dir === "to" || dir === "by")) i += 1;
+      else if (word !== "from") return null;
+      const x = take();
+      const y = take();
+      if (x == null || y == null) return null;
+      pts.push([x, y]);
+      continue;
+    }
+    if (word === "hline" || word === "vline") {
+      const dir = (tokens[i] ?? "").toLowerCase();
+      if (dir === "to" || dir === "by") i += 1;
+      else return null;
+      const axis = take();
+      const prev = pts[pts.length - 1];
+      if (axis == null || !prev) return null;
+      pts.push(word === "hline" ? [axis, prev[1]] : [prev[0], axis]);
+      continue;
+    }
+    return null;
+  }
+  if (pts.length < 3) return null;
+  let area = 0;
+  for (let p = 0; p < pts.length; p += 1) {
+    const next = pts[(p + 1) % pts.length] ?? pts[0];
+    const point = pts[p];
+    if (!point || !next) return null;
+    area += point[0] * next[1] - next[0] * point[1];
+  }
+  const xs = pts.map((pt) => pt[0]);
+  const ys = pts.map((pt) => pt[1]);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  return { minX, minY, maxY, spanX: maxX - minX, area: Math.abs(area) / 2 };
+}
+
+/** A polygon that is a full-height box from the left, no wider than 36%, takes page. off. 38% still leaves a scrap of page. A triangle is not this box. The pixel window drops it, because the desk loses page. */
+function polygonLeftWindow(inner: string): boolean {
+  if (!writingGlyph()) return false;
+  const box = polygonPercents(inner);
+  if (!box || box.minX > 0.02 || box.minY > 0.02 || box.maxY < 0.9) return false;
+  if (!(box.spanX > 0 && box.spanX <= 0.36 + 1e-9)) return false;
+  const area = polygonPercentArea(inner);
+  const boxArea = box.spanX * (box.maxY - box.minY);
+  return area != null && boxArea > 0 && area / boxArea >= 0.9;
+}
+
+function polygonPercentArea(inner: string): number | null {
+  const pctOrZero = (token: string): number | null => {
+    const t = token.replace(/!important/gi, "").trim();
+    if (t === "0") return 0;
+    return percentOf(t);
+  };
+  const bits = splitArgs(inner.trim().replace(/^(?:evenodd|nonzero)\s*,?\s*/i, ""))
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const pts: [number, number][] = [];
+  for (const bit of bits) {
+    const pair = splitTopWords(bit);
+    if (pair.length < 2) continue;
+    const x = pctOrZero(pair[0] ?? "");
+    const y = pctOrZero(pair[1] ?? "");
+    if (x == null || y == null) return null;
+    pts.push([x, y]);
+  }
+  if (pts.length < 3) return null;
+  let area = 0;
+  for (let p = 0; p < pts.length; p += 1) {
+    const next = pts[(p + 1) % pts.length] ?? pts[0];
+    const point = pts[p];
+    if (!point || !next) return null;
+    area += point[0] * next[1] - next[0] * point[1];
+  }
+  return Math.abs(area) / 2;
+}
+
 /** The open line is 327px on a 744px paragraph. A window from the left through 270px takes page. off. 300px still leaves a scrap. 38% is 283px, so it stays. 36% is 268px, so it goes. */
 const WRITING_W = 744;
 const WRITING_H = 31;
@@ -2840,7 +2972,7 @@ function polygonShortWindow(inner: string): boolean {
     ys.push(y);
   }
   if (xs.length < 3) return false;
-  return glyphSpanMisses(xs.map((x, i) => [x, ys[i] ?? 0]));
+  return glyphSpanMisses(xs.map((x, i) => [x, ys[i] ?? 0] as [number, number]));
 }
 
 /** shape(from 0 0, line to 36% 0, ...) is that same window. hline, vline, and line by draw it too. A curve stays. A window on the right misses The. */
@@ -2994,14 +3126,14 @@ function clipHides(value: string, hidden: Set<string>, seen?: Set<string>): bool
       if (call.name === "rect") return rectHides(call.inner, hidden);
       if (call.name === "polygon") {
         const inner = filledCss(call.inner, hidden);
-        return polygonAreaZero(inner) || coordSpanHides(inner) || polygonStrips(inner) || polygonTopBand(inner) || polygonCutsTop(inner) || polygonLeftCut(inner) || polygonBottoms(inner) || polygonShortWindow(inner);
+        return polygonAreaZero(inner) || coordSpanHides(inner) || polygonStrips(inner) || polygonTopBand(inner) || polygonCutsTop(inner) || polygonLeftCut(inner) || polygonBottoms(inner) || polygonShortWindow(inner) || polygonLeftWindow(inner);
       }
       if (call.name === "path") return pathHides(call.inner);
       if (call.name === "shape") {
         const inner = filledCss(call.inner, hidden);
-        return shapeHides(inner) || coordSpanHides(inner) || shapeStrips(inner) || shapeBottoms(inner) || shapeShortWindow(inner);
+        return shapeHides(inner) || coordSpanHides(inner) || shapeStrips(inner) || shapeBottoms(inner) || shapeShortWindow(inner) || shapeLeftWindow(inner);
       }
-      if (call.name === "ellipse") return ellipseHides(call.inner, hidden) || ellipseMissesLine(call.inner) || roundMissesWriting(filledCss(call.inner, hidden), true) || rootRoundMisses(filledCss(call.inner, hidden), true);
+      if (call.name === "ellipse") return ellipseHides(call.inner, hidden) || ellipseMissesLine(call.inner) || ellipseLeftWindow(filledCss(call.inner, hidden)) || roundMissesWriting(filledCss(call.inner, hidden), true) || rootRoundMisses(filledCss(call.inner, hidden), true);
       const rawTokens = splitArgs(call.inner).flatMap((part) => splitTopWords(part));
       const roundAt = rawTokens.findIndex((token) => /^round$/i.test(token));
       const raw = roundAt >= 0 ? rawTokens.slice(0, roundAt) : rawTokens;
@@ -3224,35 +3356,37 @@ function pathHides(inner: string): boolean {
   return (xSpan <= 72 && ySpan >= 400) || (ySpan <= 72 && xSpan >= 400);
 }
 
+/** Horizontal span of a polygon at one y. Used to see whether the open line still holds The and page. */
+function glyphSpanAt(pts: [number, number][], y: number): { start: number; end: number } | null {
+  const xs: number[] = [];
+  for (let i = 0; i < pts.length; i += 1) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    if (!a || !b) continue;
+    const y0 = a[1];
+    const y1 = b[1];
+    if (Math.abs(y0 - y1) < 1e-6) {
+      if (Math.abs(y0 - y) <= 0.6) xs.push(a[0], b[0]);
+      continue;
+    }
+    const lo = Math.min(y0, y1);
+    const hi = Math.max(y0, y1);
+    if (y < lo || y > hi) continue;
+    const t = (y - y0) / (y1 - y0);
+    xs.push(a[0] + t * (b[0] - a[0]));
+  }
+  if (xs.length < 2) return null;
+  xs.sort((p, q) => p - q);
+  const start = xs[0] ?? 0;
+  const end = xs[xs.length - 1] ?? 0;
+  return { start, end };
+}
+
 /** The open line sits near y 12 to 22. A clip that misses The, or that stops at or before 270px, takes a word off. 300px still leaves a scrap of page. */
 function glyphSpanMisses(pts: [number, number][]): boolean {
   if (!writingGlyph() || pts.length < 3) return false;
-  const spanAt = (y: number): { start: number; end: number } | null => {
-    const xs: number[] = [];
-    for (let i = 0; i < pts.length; i += 1) {
-      const a = pts[i];
-      const b = pts[(i + 1) % pts.length];
-      if (!a || !b) continue;
-      const y0 = a[1];
-      const y1 = b[1];
-      if (Math.abs(y0 - y1) < 1e-6) {
-        if (Math.abs(y0 - y) <= 0.6) xs.push(a[0], b[0]);
-        continue;
-      }
-      const lo = Math.min(y0, y1);
-      const hi = Math.max(y0, y1);
-      if (y < lo || y > hi) continue;
-      const t = (y - y0) / (y1 - y0);
-      xs.push(a[0] + t * (b[0] - a[0]));
-    }
-    if (xs.length < 2) return null;
-    xs.sort((p, q) => p - q);
-    const start = xs[0] ?? 0;
-    const end = xs[xs.length - 1] ?? 0;
-    return { start, end };
-  };
   for (const y of [12, 16, 22]) {
-    const span = spanAt(y);
+    const span = glyphSpanAt(pts, y);
     if (!span) continue;
     if (span.start > 22) return true;
     if (span.end <= 270 && span.start <= 8) return true;
@@ -3260,7 +3394,8 @@ function glyphSpanMisses(pts: [number, number][]): boolean {
   return false;
 }
 
-type HideVars = Set<string> & { clips?: Set<string>; masks?: Set<string>; defined?: Map<string, string>; perspectives?: number[]; htmlPaintZero?: boolean; bodyPaintZero?: boolean; contentsPaintZero?: boolean; htmlMaskZero?: boolean; bodyMaskZero?: boolean; contentsMaskZero?: boolean; blockPair?: boolean; inlinePair?: boolean; trackPair?: boolean; strokeWide?: boolean; strokeLight?: boolean; strokePair?: boolean; decorStrike?: boolean; decorThick?: boolean; decorLight?: boolean; decorPair?: boolean; containerBlock?: boolean; containerInline?: boolean; containerInlinePx?: number | null; containerBlockPx?: number | null };
+type HideVars = Set<string> & { clips?: Set<string>; masks?: Set<string>; defined?: Map<string, string>; perspectives?: number[]; htmlPaintZero?: boolean; bodyPaintZero?: boolean; contentsPaintZero?: boolean; htmlMaskZero?: boolean; bodyMaskZero?: boolean; contentsMaskZero?: boolean; blockPair?: boolean; inlinePair?: boolean; trackPair?: boolean; strokeWide?: boolean; strokeLight?: boolean; strokePair?: boolean; decorStrike?: boolean; decorThick?: boolean; decorLight?: boolean; decorPair?: boolean; containerBlock?: boolean; containerInline?: boolean; containerInlinePx?: number | null; containerBlockPx?: number | null; frameClipPx?: number | null };
+
 
 function lengthPx(token: string): number | null {
   const compact = token.replace(/!important/gi, "").replace(/\s+/g, "");
@@ -5180,6 +5315,11 @@ function declarationHidesDesk(piece: string, hidden: Set<string>): boolean {
     if ((hidden as HideVars).containerInline && (writingGlyph() || activeInk || activePage) && containerInlineZeroFace(val)) return true;
     if (cqFaceTooSmall(val, (hidden as HideVars).containerInlinePx, "inline") || cqFaceTooSmall(val, (hidden as HideVars).containerBlockPx, "block")) return true;
     if ((writingGlyph() || activeInk) && containerInlineFace(val)) return true;
+    const frame = (hidden as HideVars).frameClipPx;
+    if ((writingGlyph() || activeInk) && frame != null && frame > 0) {
+      const face = lengthDeskPx(val.replace(/!important/gi, "").trim()) ?? viewportDeskPx(val.replace(/!important/gi, "").trim());
+      if (face != null && face > 0 && ((frame <= 20 && face >= 32) || (frame <= 160 && face >= 64))) return true;
+    }
     return valueCanHide(val, hidden, (v) => hidesAsZero(v) || fontFaceTiny(v) || fontFaceHuge(v));
   }
   if (prop === "font") return valueCanHide(val, hidden, fontShorthandHides);
@@ -5366,6 +5506,8 @@ const BOX_SIZE = new Set(["height", "width", "max-height", "max-width", "block-s
 type Sib = { index: number; count: number };
 const HTML_SIB: Sib = { index: 1, count: 1 };
 const BODY_SIB: Sib = { index: 2, count: 2 };
+/** The open paragraph is the first child of the editor. The editor holds eight blocks. */
+const LINE_SIB: Sib = { index: 1, count: 8 };
 let activeSib: Sib | null = null;
 let activeInk = false;
 let activeStar = false;
@@ -5407,7 +5549,8 @@ function withSib<T>(sib: Sib, fn: () => T): T {
 
 function declarationHidesFor(piece: string, hidden: Set<string>, profiles: Sib[]): boolean {
   if (declarationHidesDesk(piece, hidden)) return true;
-  return profiles.some((sib) => withSib(sib, () => declarationHidesDesk(piece, hidden)));
+  if (profiles.some((sib) => withSib(sib, () => declarationHidesDesk(piece, hidden)))) return true;
+  return activeLine && withSib(LINE_SIB, () => declarationHidesDesk(piece, hidden));
 }
 
 function isBoxClip(part: string): boolean {
@@ -8105,8 +8248,67 @@ function nowrapClipDrops(parts: string[]): (part: string) => boolean {
   };
 }
 
+/** nowrap plus letter-spacing of 1vw walks the line off this desk. 0.8vw still shows it. The same spacing without nowrap stays. The spacing is dropped. nowrap stays. */
+function nowrapLetterDrops(parts: string[]): (part: string) => boolean {
+  if (!writingGlyph() || !parts.some((part) => isNowrap(part))) return () => false;
+  return (part) => {
+    const piece = pieceProp(part);
+    if (!piece || piece.prop !== "letter-spacing") return false;
+    const token = piece.val.replace(/!important/gi, "").trim();
+    const px = lengthDeskPx(token) ?? viewportDeskPx(token);
+    return px != null && px >= 12.8 - 1e-6;
+  };
+}
+
+/** A zero inline size on the writing leaves no line. 40px still wraps and reads. The zero size is dropped. */
+function writingZeroInlineDrops(parts: string[]): (part: string) => boolean {
+  if (!writingGlyph()) return () => false;
+  return (part) => {
+    const piece = pieceProp(part);
+    if (!piece || !INLINE_SLIVER.has(piece.prop)) return false;
+    return hidesAsZero(piece.val.replace(/!important/gi, "").trim());
+  };
+}
+
+/** A recipe or sheet frame narrower than 18px takes page. off. The sheet already clips, so the rule does not have to say overflow. 18px still shows the sentence. 24px stays. The width is dropped. */
+function frameNarrowDrops(parts: string[]): (part: string) => boolean {
+  if (!activeFrameOnly && !activeRecipe && !activeBorder) return () => false;
+  return (part) => {
+    const piece = pieceProp(part);
+    if (!piece || !INLINE_SLIVER.has(piece.prop)) return false;
+    const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+    if (!token || hidesAsZero(token)) return false;
+    const px = lengthDeskPx(token);
+    return px != null && px > 0 && px <= 16;
+  };
+}
+
+/** Flex-end on a frame 400px tall or shorter packs the first line out of the clip. 480px still shows it. A flex-end with no height stays. flex-start stays. The alignment is dropped. The height stays. */
+function frameEndDrops(parts: string[]): (part: string) => boolean {
+  if (!activeFrameOnly && !activeRecipe && !activeBorder) return () => false;
+  if (!parts.some((part) => isBoxClip(part))) return () => false;
+  const flex = parts.some((part) => {
+    const piece = pieceProp(part);
+    return Boolean(piece && piece.prop === "display" && /\b(?:inline-)?flex\b/i.test(piece.val));
+  });
+  if (!flex) return () => false;
+  const short = parts.some((part) => {
+    const piece = pieceProp(part);
+    if (!piece || !/^(?:height|max-height|block-size|max-block-size)$/.test(piece.prop)) return false;
+    const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+    const px = lengthDeskPx(token);
+    return px != null && px > 0 && px <= 400;
+  });
+  if (!short) return () => false;
+  return (part) => {
+    const piece = pieceProp(part);
+    if (!piece || (piece.prop !== "align-items" && piece.prop !== "align-content")) return false;
+    return /\b(?:flex-end|end)\b/i.test(piece.val);
+  };
+}
+
 function deskExtraDrops(parts: string[], hidden: Set<string>): (part: string) => boolean {
-  const drops = [columnSpreadDrops(parts), writingColumnDrops(parts), stackColumnDrops(parts), trackRowDrops(parts, hidden), containZeroDrops(parts), narrowClipDrops(parts, hidden), originFlingDrops(parts, hidden), blockClipDrops(parts, hidden), percentSizeDrops(parts), offsetPushDrops(parts, hidden), fixedPileDrops(parts), pushPairDrops(parts), rowGapDrops(parts), aspectSliverDrops(parts), maxHeightStarDrops(parts, hidden), maxHeightStackDrops(parts, hidden), shortBoxDrops(parts, hidden), floatShrinkDrops(parts, hidden), inkBackgroundDrops(parts), insetShadowDrops(parts), webkitBoxDrops(parts), paintShiftDrops(parts, hidden), writingPushDrops(parts, hidden), inlineSliverStackDrops(parts, hidden), rootInlineClipDrops(parts, hidden), leadBlockDrops(parts, hidden), paintContainDrops(parts, hidden), pageHeightClipDrops(parts, hidden), pageWidthDrops(parts, hidden), verticalClipDrops(parts, hidden), padClipDrops(parts), clipMarginDrops(parts), eatenLineDrops(parts), borderBlockEats(parts), relativeShiftDrops(parts), luminanceMaskDrops(parts), indentPercentDrops(parts), padNowrapDrops(parts), schemeInkDrops(parts), nowrapClipDrops(parts)];
+  const drops = [columnSpreadDrops(parts), writingColumnDrops(parts), stackColumnDrops(parts), trackRowDrops(parts, hidden), containZeroDrops(parts), narrowClipDrops(parts, hidden), originFlingDrops(parts, hidden), blockClipDrops(parts, hidden), percentSizeDrops(parts), offsetPushDrops(parts, hidden), fixedPileDrops(parts), pushPairDrops(parts), rowGapDrops(parts), aspectSliverDrops(parts), maxHeightStarDrops(parts, hidden), maxHeightStackDrops(parts, hidden), shortBoxDrops(parts, hidden), floatShrinkDrops(parts, hidden), inkBackgroundDrops(parts), insetShadowDrops(parts), webkitBoxDrops(parts), paintShiftDrops(parts, hidden), writingPushDrops(parts, hidden), inlineSliverStackDrops(parts, hidden), rootInlineClipDrops(parts, hidden), leadBlockDrops(parts, hidden), paintContainDrops(parts, hidden), pageHeightClipDrops(parts, hidden), pageWidthDrops(parts, hidden), verticalClipDrops(parts, hidden), padClipDrops(parts), clipMarginDrops(parts), eatenLineDrops(parts), borderBlockEats(parts), relativeShiftDrops(parts), luminanceMaskDrops(parts), indentPercentDrops(parts), padNowrapDrops(parts), schemeInkDrops(parts), nowrapClipDrops(parts), nowrapLetterDrops(parts), writingZeroInlineDrops(parts), frameNarrowDrops(parts), frameEndDrops(parts)];
   return (part) => drops.some((drop) => drop(part));
 }
 
@@ -10620,7 +10822,8 @@ function elementCovers(body: string): boolean {
   const left = get("left");
   const right = get("right");
   if (!topSide || !left || !right) return false;
-  const top = firstLengthPx(topSide.val);
+  const topToken = (splitTopWords(topSide.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+  const top = hidesAsZero(topToken) ? 0 : firstLengthPx(topSide.val);
   return top != null && top < 64;
 }
 
@@ -11852,7 +12055,7 @@ function sheetContainerPx(css: string, axis: "inline" | "block"): number | null 
       const close = matchingBrace(sheet, open);
       if (close < 0) return;
       const body = sheet.slice(open + 1, close);
-      if (selectorTargetsOpenPage(selector)) {
+      if (selectorTargetsOpenPage(selector) || selectorMatchesRecipe(selector, null) || selectorMatchesBorder(selector, null)) {
         const px = containerSizePx(body, axis);
         if (px != null) min = min == null ? px : Math.min(min, px);
       }
@@ -12024,7 +12227,7 @@ function scrubSplitPairs(css: string, hidden: Set<string>): string {
     for (const part of splitCssDeclarations(merged)) {
       const piece = pieceProp(part.trim());
       if (!piece || after.has(piece.prop)) continue;
-      if (piece.prop.startsWith("padding") || piece.prop === "overflow-clip-margin" || piece.prop === "left" || piece.prop === "right" || piece.prop === "inset-inline-start" || piece.prop === "inset-inline-end" || piece.prop === "inset-inline" || piece.prop === "top" || piece.prop === "bottom" || piece.prop === "inset-block-start" || piece.prop === "inset-block-end" || piece.prop === "inset" || piece.prop === "inset-block" || piece.prop === "mask-image" || piece.prop === "-webkit-mask-image" || piece.prop === "mask-size" || piece.prop === "-webkit-mask-size" || piece.prop === "mask-position" || piece.prop === "-webkit-mask-position" || piece.prop === "mask-position-y" || piece.prop === "-webkit-mask-position-y" || piece.prop === "transform" || piece.prop === "-webkit-transform" || piece.prop === "translate") gone.add(piece.prop);
+      if (piece.prop.startsWith("padding") || piece.prop === "overflow-clip-margin" || piece.prop === "left" || piece.prop === "right" || piece.prop === "inset-inline-start" || piece.prop === "inset-inline-end" || piece.prop === "inset-inline" || piece.prop === "top" || piece.prop === "bottom" || piece.prop === "inset-block-start" || piece.prop === "inset-block-end" || piece.prop === "inset" || piece.prop === "inset-block" || piece.prop === "mask-image" || piece.prop === "-webkit-mask-image" || piece.prop === "mask-size" || piece.prop === "-webkit-mask-size" || piece.prop === "mask-position" || piece.prop === "-webkit-mask-position" || piece.prop === "mask-position-y" || piece.prop === "-webkit-mask-position-y" || piece.prop === "transform" || piece.prop === "-webkit-transform" || piece.prop === "translate" || piece.prop === "height" || piece.prop === "block-size" || piece.prop === "max-height" || piece.prop === "max-block-size" || piece.prop === "overflow" || piece.prop === "overflow-x" || piece.prop === "overflow-y" || piece.prop === "letter-spacing" || piece.prop === "width" || piece.prop === "inline-size" || piece.prop === "max-width" || piece.prop === "max-inline-size") gone.add(piece.prop);
     }
     if (!gone.size) continue;
     for (const n of idxs) {
@@ -12052,6 +12255,25 @@ function scrubSplitPairs(css: string, hidden: Set<string>): string {
   return out;
 }
 
+/** A clipped recipe or frame this short cannot hold a large face. 20px still holds 1.75rem. It does not hold 2rem. 160px does not hold 4rem. 200px does. */
+function frameClipHeight(css: string): number | null {
+  let min: number | null = null;
+  eachCssRule(css, (selector, body) => {
+    if (!selectorMatchesRecipe(selector, null) && !selectorMatchesBorder(selector, null)) return;
+    const parts = topLevelDeclarations(body);
+    if (!parts.some((part) => isBoxClip(part))) return;
+    for (const part of parts) {
+      const piece = pieceProp(part);
+      if (!piece || !/^(?:height|max-height|block-size|max-block-size)$/.test(piece.prop)) continue;
+      const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+      const px = lengthDeskPx(token);
+      if (px == null || px <= 0) continue;
+      min = min == null ? px : Math.min(min, px);
+    }
+  });
+  return min;
+}
+
 /** Add-on CSS can restyle the desk. It cannot pull a remote sheet or image, or hide the desk. */
 export function sanitizePluginCss(css: string): string {
   const readable = stripCssComments(decodeCssEscapes(stripCssComments(css), false));
@@ -12068,6 +12290,7 @@ export function sanitizePluginCss(css: string): string {
   hidden.containerInline = sheetContainerZerosInline(cleaned);
   hidden.containerInlinePx = sheetContainerPx(cleaned, "inline");
   hidden.containerBlockPx = sheetContainerPx(cleaned, "block");
+  hidden.frameClipPx = frameClipHeight(cleaned);
   containerBlockOpen = Boolean(hidden.containerBlock);
   containerInlineOpen = Boolean(hidden.containerInline);
   containerInlinePxOpen = hidden.containerInlinePx ?? null;

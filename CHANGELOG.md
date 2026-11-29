@@ -1,3 +1,28 @@
+# Quire 1.9.97 — The first screen still has the writing
+
+Released 29 November 2026.
+
+1.9.96 still let a left-hand window take the sentence: a polygon or a shape no wider than 36%, an ellipse no wider than 38%, and a path from the origin no wider than 270px, including a 40px triangle. It also let nowrap letter-spacing of 1vw walk the line off, a second rule sneak a 12px clip back in, sibling-index on the open paragraph zero the face, 10cqh on an 8px recipe, a pre parked over the line in the sheet colour, a zero width on the writing, a recipe narrower than 18px, flex-end on a frame of 400px or shorter, and a 2rem face inside a 20px clip or a 4rem face inside a 160px clip. Scored again on the same desk. A rule that still shows the writing stays. A window of 38% still leaves a scrap of page. 40% of that ellipse still leaves a scrap. 300px stays. 0.8vw of letter-spacing with nowrap stays. 1.2vw without nowrap stays. A 14px clip still leaves a scrap. 1.75rem in a 20px clip stays. 4rem in a 200px clip stays. 4rem on its own stays. A flex-end at 480px stays. A flex-end with no height stays. Direction stays. A class hook stays. Colour stays.
+
+- **A left window can no longer take page.** `polygon(0 0, 36% 0, 36% 100%, 0 100%)` and the same `shape()` are dropped on the writing. `38%` still leaves a scrap of page. A triangle of that span takes page. off, so it is dropped too. A class hook stays. Colour stays.
+- **An ellipse from the left can no longer stop at 38%.** `ellipse(38% 50% at 0 50%)` and `36%` are dropped on the writing. `40%` still leaves a scrap of page. A centred ellipse stays. A class hook stays.
+- **A path from the origin can no longer stop at 270px.** `path('M0 0 H270 V80 H0 Z')`, a 40px box, and `path('M0 0 L40 0 L0 40 Z')` are dropped on the writing. `H300` still shows the sentence. A class hook stays. Colour stays.
+- **nowrap letter-spacing of 1vw can no longer walk the line off.** The spacing is dropped. nowrap stays. `0.8vw` with nowrap stays. `1.2vw` without nowrap stays. The same pair in a second rule is dropped. A class hook stays.
+- **A second rule can no longer sneak a 12px clip back in.** `height: 12px` with `overflow: hidden` in another `p` rule is dropped. `14px` still leaves a scrap of page. `18px` stays. A class hook stays.
+- **sibling-index on the open paragraph is 1, and the editor holds eight blocks.** `font-size: calc(18px - 18px * sibling-index())` and `calc(40px / sibling-count())` are dropped. `calc(18px * sibling-index())` stays at 18px. A class hook stays. Colour stays.
+- **10cqh on an 8px recipe can no longer blank the face.** The face is dropped. The 8px box stays, and without the face the line still reads. `10cqh` with no container stays. A class container stays.
+- **A pre parked over the line can no longer paint the sheet colour across it.** `pre { position: absolute; left: 0; right: 0; top: 0; background: #221e1a }` loses the background. The position stays. A pre that does not cover stays. A class hook stays. Colour stays.
+- **A zero width on the writing can no longer crush the line.** `width: 0` and `contain: inline-size` with `width: 0` drop the width. `40px` still wraps and reads. A class hook stays.
+- **A recipe narrower than 18px can no longer take page.** `width: 16px` and `8px` on `[data-recipe]` are dropped. The sheet already clips, so the rule does not have to say overflow. `18px` still shows the sentence. A class hook stays.
+- **Flex-end on a short frame can no longer pack the line out of the clip.** `align-items: flex-end` is dropped on a flex recipe or frame of `400px` or shorter when the box clips. The height and the flex stay. `480px` still shows the sentence. A flex-end with no height stays. `flex-start` stays. A class hook stays.
+- **A face that cannot fit a short clip can no longer take the sentence.** `font-size: 2rem` inside a clipped frame of `20px`, and `4rem` inside a clipped frame of `160px`, are dropped. `1.75rem` in that 20px clip stays. `4rem` in a `200px` clip stays. `4rem` on its own stays. A class hook stays. Colour stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.96 — The first screen still has the writing
 
 Released 29 November 2026.
