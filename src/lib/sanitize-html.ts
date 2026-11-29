@@ -644,6 +644,61 @@ function fontFaceTiny(value: string): boolean {
   return (unit === "em" || unit === "rem") && px <= 8.8 + 1e-6;
 }
 
+/** min(), clamp(), calc(), and an attr() fallback follow the same face. 7px is a hairline. 8px still reads. */
+function mathFacePx(token: string): number | null {
+  const t = token.replace(/!important/gi, "").trim();
+  const min = /^min\(\s*([\s\S]*)\)$/i.exec(t);
+  if (min) {
+    const nums = splitArgs(min[1] ?? "")
+      .map((part) => mathFacePx(part.trim()))
+      .filter((n): n is number => n != null);
+    return nums.length ? Math.min(...nums) : null;
+  }
+  const max = /^max\(\s*([\s\S]*)\)$/i.exec(t);
+  if (max) {
+    const nums = splitArgs(max[1] ?? "")
+      .map((part) => mathFacePx(part.trim()))
+      .filter((n): n is number => n != null);
+    return nums.length ? Math.max(...nums) : null;
+  }
+  const clamp = /^clamp\(\s*([\s\S]*)\)$/i.exec(t);
+  if (clamp) {
+    const args = splitArgs(clamp[1] ?? "").map((part) => part.trim());
+    if (args.length !== 3) return null;
+    const lo = mathFacePx(args[0] ?? "");
+    const mid = mathFacePx(args[1] ?? "");
+    const hi = mathFacePx(args[2] ?? "");
+    if (lo == null || mid == null || hi == null) return null;
+    return Math.min(hi, Math.max(lo, mid));
+  }
+  const attr = /^attr\(\s*([\s\S]*)\)$/i.exec(t);
+  if (attr) {
+    const args = splitArgs(attr[1] ?? "")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const fallback = args.length >= 2 ? (args[args.length - 1] ?? "") : "";
+    if (!fallback) return null;
+    return mathFacePx(fallback);
+  }
+  const compact = t.replace(/\s+/g, "");
+  if (/^calc\(/i.test(compact)) {
+    const parsed = parseMathSum(compact, 0);
+    if (parsed && parsed.i === compact.length && Number.isFinite(parsed.n)) {
+      const units = Object.entries(parsed.u).filter(([, exp]) => exp);
+      if (!units.length) return parsed.n === 0 ? 0 : null;
+      if (units.length === 1 && units[0]?.[1] === 1 && units[0]?.[0] === "px") return parsed.n;
+    }
+  }
+  const plain = plainMeasure(t);
+  return lengthDeskPx(plain) ?? viewportDeskPx(plain);
+}
+
+function faceResolvesTiny(value: string): boolean {
+  if (hidesAsZero(value)) return true;
+  const px = mathFacePx(value);
+  return px != null && px <= 7;
+}
+
 /** 170px on the writing still wraps into a sentence. 180px leaves a single word in the sheet. 12vi is 154px on this desk and still reads. 14vi is 179px and leaves two words. */
 function fontFaceHuge(value: string): boolean {
   if (!writingGlyph() && !activeInk) return false;
@@ -3221,7 +3276,13 @@ function rectHides(inner: string, hidden?: Set<string>): boolean {
   const parts = splitArgs(inner)
     .flatMap((part) => splitTopWords(part))
     .filter(Boolean)
-    .map((part) => plainMeasure(filledCss(part, hidden).replace(/!important/gi, "").trim()));
+    .map((part, index) => {
+      const plain = plainMeasure(filledCss(part, hidden).replace(/!important/gi, "").trim());
+      if (!/^auto$/i.test(plain)) return plain;
+      const at = index < 4 ? index : index % 4;
+      if (at === 0 || at === 3) return "0px";
+      return "100%";
+    });
   if (parts.length < 4) return false;
   const edges = parts.slice(0, 4).map((part) => edgeAmount(part));
   if (edges.some((edge) => !edge)) return false;
@@ -4583,6 +4644,13 @@ function percentOf(token: string): number | null {
 function plainMeasure(token: string): string {
   let t = token.replace(/!important/gi, "").trim();
   for (let n = 0; n < 4; n += 1) {
+    const rounded = /^round\(([\s\S]*)\)$/i.exec(t);
+    if (rounded) {
+      const first = splitArgs(rounded[1] ?? "")[0]?.trim();
+      if (!first) return t;
+      t = first;
+      continue;
+    }
     const wrapped = /^calc\(([\s\S]*)\)$/i.exec(t);
     if (!wrapped) return t;
     const inner = (wrapped[1] ?? "").trim().replace(/\s+/g, "");
@@ -5311,6 +5379,7 @@ function declarationHidesDesk(piece: string, hidden: Set<string>): boolean {
   if (prop === "rotate") return rotatePropertyHides(val, hidden);
   if (prop === "zoom") return valueCanHide(val, hidden, (raw) => hidesAsZero(raw) || scaleFactorHides(raw) || zoomBlows(raw));
   if (prop === "font-size") {
+    if (writingGlyph() && faceResolvesTiny(val)) return true;
     if ((hidden as HideVars).containerBlock && (activePaint || activeInk || activePage) && containerBlockFace(val)) return true;
     if ((hidden as HideVars).containerInline && (writingGlyph() || activeInk || activePage) && containerInlineZeroFace(val)) return true;
     if (cqFaceTooSmall(val, (hidden as HideVars).containerInlinePx, "inline") || cqFaceTooSmall(val, (hidden as HideVars).containerBlockPx, "block")) return true;
@@ -7328,7 +7397,7 @@ function webkitBoxDrops(parts: string[]): (part: string) => boolean {
   };
 }
 
-/** The writing itself, parked off the first screen. A fixed footer stays. top: -40px on the line is enough. The position stays. left: -80px on an absolute line still reads. left: -100px walks The fox keep off. A fixed line is not that line: left through 1000px, top through 120px, bottom through 240px, and right through 120px leave the sheet. left: 1200px, top: 140px, bottom: 400px, and right: 400px still sit on it. inset: 0, inset: 0px, inset-block: 0, and inset-inline: 0 are that same park. inset: 140px 400px 400px 1200px still sits on the sheet. An absolute inset stays. left: -20vw still reads. left: -25vw is the same park as -320px. top: 85vh still reads. top: 90vh does not. right: 750px on an absolute line still reads. right: 820px walks off. */
+/** The writing itself, parked off the first screen. A fixed footer stays. top: -36px on the line walks the words off. top: -32px still shows the sentence. The position stays. left: -90px on an absolute line walks The fox off. left: -80px still leaves a letter of fox. right: -90px stays until -100px. A fixed line is not that line: left through 1000px, top through 120px, bottom through 240px, and right through 120px leave the sheet. left: 1200px, top: 140px, bottom: 400px, and right: 400px still sit on it. inset: 0, inset: 0px, inset-block: 0, and inset-inline: 0 are that same park. inset: 140px 400px 400px 1200px still sits on the sheet. An absolute inset stays. left: -20vw still reads. left: -25vw is the same park as -320px. top: 85vh still reads. top: 90vh does not. right: 750px on an absolute line still reads. right: 820px walks off. */
 function paintShiftDrops(parts: string[], hidden: Set<string>): (part: string) => boolean {
   if (!activePaint && !activeInk) return () => false;
   const positioned = parts.some((part) => {
@@ -7380,13 +7449,14 @@ function paintShiftDrops(parts: string[], hidden: Set<string>): (part: string) =
     return axisTokens(piece.prop, piece.val, "v").some((token) =>
       valueCanHide(token, hidden, (raw) => {
         const px = lengthDeskPx(raw.replace(/!important/gi, "").trim());
-        return px != null && px <= -40;
+        return px != null && px <= -36;
       }),
     ) || axisTokens(piece.prop, piece.val, "h").some((token) =>
       valueCanHide(token, hidden, (raw) => {
         const plain = raw.replace(/!important/gi, "").trim();
         const px = lengthDeskPx(plain);
-        if (px != null && px <= -100) return true;
+        const limit = piece.prop === "left" || piece.prop === "inset-inline-start" ? -90 : -100;
+        if (px != null && px <= limit) return true;
         const pct = percentOf(plain);
         return pct != null && pct <= -0.5;
       }),
@@ -8224,7 +8294,7 @@ function collectSchemeLight(css: string): boolean {
   return hit;
 }
 
-/** A nowrap line clipped to 30% loses page. 45% still shows the sentence. 14em and 8em do the same. 18em still shows it. The width is dropped. nowrap, the clip, and the colour stay. A width of 30% without nowrap stays. */
+/** A nowrap line clipped to 36% or 270px loses page. 38%, 45%, and 300px still show the sentence. 14em and 8em do the same. 18em still shows it. The width is dropped. nowrap, the clip, and the colour stay. A width of 30% without nowrap stays. */
 function nowrapClipDrops(parts: string[]): (part: string) => boolean {
   if (!writingGlyph()) return () => false;
   if (!parts.some((part) => isNowrap(part))) return () => false;
@@ -8242,9 +8312,37 @@ function nowrapClipDrops(parts: string[]): (part: string) => boolean {
     if (tokens.length !== 1) return false;
     const token = tokens[0] ?? "";
     const pct = percentOf(token);
-    if (pct != null && pct > 0 && pct <= 0.3) return true;
+    if (pct != null && pct > 0 && pct <= 0.36) return true;
     const px = lengthDeskPx(token);
-    return px != null && px > 0 && px <= 256;
+    return px != null && px > 0 && px <= 270;
+  };
+}
+
+/** One grid track of 36% or 270px, clipped, takes page. off the line. 38% and 300px still show the sentence. Two tracks stay. The track is dropped. The grid and the clip stay. A track with no clip stays. */
+function gridTrackDrops(parts: string[]): (part: string) => boolean {
+  if (!writingGlyph()) return () => false;
+  const grid = parts.some((part) => {
+    const piece = pieceProp(part);
+    return Boolean(piece && piece.prop === "display" && /\b(?:inline-)?grid\b/i.test(piece.val));
+  });
+  if (!grid) return () => false;
+  const clip = parts.some((part) => {
+    const piece = pieceProp(part);
+    if (!piece) return false;
+    const which = overflowClips(piece.prop, piece.val);
+    return which === "both" || which === "inline";
+  });
+  if (!clip) return () => false;
+  return (part) => {
+    const piece = pieceProp(part);
+    if (!piece || piece.prop !== "grid-template-columns") return false;
+    const tracks = splitTopWords(piece.val.replace(/!important/gi, "")).filter((token) => token && !/^(?:auto|min-content|max-content|none|subgrid)$/i.test(token));
+    if (tracks.length !== 1) return false;
+    const token = plainMeasure(tracks[0] ?? "");
+    const pct = percentOf(token);
+    if (pct != null && pct > 0 && pct <= 0.36) return true;
+    const px = lengthDeskPx(token);
+    return px != null && px > 0 && px <= 270;
   };
 }
 
@@ -8308,7 +8406,7 @@ function frameEndDrops(parts: string[]): (part: string) => boolean {
 }
 
 function deskExtraDrops(parts: string[], hidden: Set<string>): (part: string) => boolean {
-  const drops = [columnSpreadDrops(parts), writingColumnDrops(parts), stackColumnDrops(parts), trackRowDrops(parts, hidden), containZeroDrops(parts), narrowClipDrops(parts, hidden), originFlingDrops(parts, hidden), blockClipDrops(parts, hidden), percentSizeDrops(parts), offsetPushDrops(parts, hidden), fixedPileDrops(parts), pushPairDrops(parts), rowGapDrops(parts), aspectSliverDrops(parts), maxHeightStarDrops(parts, hidden), maxHeightStackDrops(parts, hidden), shortBoxDrops(parts, hidden), floatShrinkDrops(parts, hidden), inkBackgroundDrops(parts), insetShadowDrops(parts), webkitBoxDrops(parts), paintShiftDrops(parts, hidden), writingPushDrops(parts, hidden), inlineSliverStackDrops(parts, hidden), rootInlineClipDrops(parts, hidden), leadBlockDrops(parts, hidden), paintContainDrops(parts, hidden), pageHeightClipDrops(parts, hidden), pageWidthDrops(parts, hidden), verticalClipDrops(parts, hidden), padClipDrops(parts), clipMarginDrops(parts), eatenLineDrops(parts), borderBlockEats(parts), relativeShiftDrops(parts), luminanceMaskDrops(parts), indentPercentDrops(parts), padNowrapDrops(parts), schemeInkDrops(parts), nowrapClipDrops(parts), nowrapLetterDrops(parts), writingZeroInlineDrops(parts), frameNarrowDrops(parts), frameEndDrops(parts)];
+  const drops = [columnSpreadDrops(parts), writingColumnDrops(parts), stackColumnDrops(parts), trackRowDrops(parts, hidden), containZeroDrops(parts), narrowClipDrops(parts, hidden), originFlingDrops(parts, hidden), blockClipDrops(parts, hidden), percentSizeDrops(parts), offsetPushDrops(parts, hidden), fixedPileDrops(parts), pushPairDrops(parts), rowGapDrops(parts), aspectSliverDrops(parts), maxHeightStarDrops(parts, hidden), maxHeightStackDrops(parts, hidden), shortBoxDrops(parts, hidden), floatShrinkDrops(parts, hidden), inkBackgroundDrops(parts), insetShadowDrops(parts), webkitBoxDrops(parts), paintShiftDrops(parts, hidden), writingPushDrops(parts, hidden), inlineSliverStackDrops(parts, hidden), rootInlineClipDrops(parts, hidden), leadBlockDrops(parts, hidden), paintContainDrops(parts, hidden), pageHeightClipDrops(parts, hidden), pageWidthDrops(parts, hidden), verticalClipDrops(parts, hidden), padClipDrops(parts), clipMarginDrops(parts), eatenLineDrops(parts), borderBlockEats(parts), relativeShiftDrops(parts), luminanceMaskDrops(parts), indentPercentDrops(parts), padNowrapDrops(parts), schemeInkDrops(parts), nowrapClipDrops(parts), nowrapLetterDrops(parts), writingZeroInlineDrops(parts), frameNarrowDrops(parts), frameEndDrops(parts), gridTrackDrops(parts)];
   return (part) => drops.some((drop) => drop(part));
 }
 
@@ -12274,6 +12372,110 @@ function frameClipHeight(css: string): number | null {
   return min;
 }
 
+/** The editor class is not in the desk tree, so a sheet colour or a hairline face on it still paints the writing. #1c1917 stays. A real size stays. display, width, and clip-path stay. */
+function editorClassPaints(selector: string): boolean {
+  return splitSelectorList(selector).some((part) => {
+    const text = part.trim();
+    if (!text || text.includes("::")) return false;
+    const withoutNot = text.replace(/:not\((?:[^()]|\([^()]*\))*\)/gi, "");
+    return /\.(?:quire-doc|paper-body)\b/i.test(withoutNot);
+  });
+}
+
+function editorDeclDrops(part: string, hidden: Set<string>): boolean {
+  const piece = pieceProp(part);
+  if (!piece) return false;
+  if (piece.prop === "color" || piece.prop === "-webkit-text-fill-color" || piece.prop === "text-fill-color") {
+    return valueCanHide(piece.val, hidden, (raw) => {
+      const plain = raw.replace(/!important/gi, "").trim();
+      if (!plain || /^(?:inherit|initial|unset|revert|revert-layer|currentcolor)$/i.test(plain)) return false;
+      return pieceIsClearColor(plain) || colorSitsOnSheet(plain);
+    });
+  }
+  if (piece.prop === "font-size") return faceResolvesTiny(piece.val);
+  if (piece.prop !== "font") return false;
+  const value = piece.val.replace(/!important/gi, "").trim();
+  if (!value || FONT_SYS.test(value)) return false;
+  for (const word of splitTopWords(value)) {
+    const head = (word.split("/")[0] ?? "").trim();
+    if (!head || FONT_SKIP.test(head) || /^[1-9]00$/.test(head) || /(?:deg|turn|grad|rad)$/i.test(head)) continue;
+    if (FONT_ABS.test(head)) return false;
+    return faceResolvesTiny(head);
+  }
+  return false;
+}
+
+function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>): string {
+  let out = "";
+  let decl = "";
+  let i = 0;
+  let quote = "";
+  let paren = 0;
+  while (i < body.length) {
+    const ch = body[i] ?? "";
+    const next = body[i + 1] ?? "";
+    if (quote) {
+      decl += ch;
+      if (ch === "\\" && next) {
+        decl += next;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = "";
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      decl += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === "(") {
+      paren += 1;
+      decl += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === ")" && paren > 0) {
+      paren -= 1;
+      decl += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === "{" && paren === 0) {
+      const selector = decl.trim();
+      const close = matchingBrace(body, i);
+      if (close < 0) return `${out}${body.slice(i)}`;
+      const inner = body.slice(i + 1, close);
+      const at = selector.startsWith("@");
+      const kind = at ? (/^@(-?[\w-]+)/.exec(selector)?.[1] ?? "").replace(/^-webkit-/, "") : "";
+      if (at && (/keyframes/i.test(kind) || /^(?:font-face|page|counter-style|property)$/i.test(kind))) out += `${selector}{${inner}}`;
+      else if (at) out += `${selector}{${scrubEditorBody(inner, paints, hidden)}}`;
+      else out += `${selector}{${scrubEditorBody(inner, paints || editorClassPaints(selector), hidden)}}`;
+      decl = "";
+      i = close + 1;
+      continue;
+    }
+    if (ch === ";" && paren === 0) {
+      const part = decl.trim();
+      if (part && !(paints && editorDeclDrops(part, hidden))) out += `${part}; `;
+      decl = "";
+      i += 1;
+      continue;
+    }
+    decl += ch;
+    i += 1;
+  }
+  const tail = decl.trim();
+  if (tail && !(paints && editorDeclDrops(tail, hidden))) out += tail;
+  return out.replace(/;\s*$/g, "").trim();
+}
+
+function scrubEditorFace(css: string, hidden: Set<string>): string {
+  return scrubEditorBody(css, false, hidden);
+}
+
 /** Add-on CSS can restyle the desk. It cannot pull a remote sheet or image, or hide the desk. */
 export function sanitizePluginCss(css: string): string {
   const readable = stripCssComments(decodeCssEscapes(stripCssComments(css), false));
@@ -12295,7 +12497,7 @@ export function sanitizePluginCss(css: string): string {
   containerInlineOpen = Boolean(hidden.containerInline);
   containerInlinePxOpen = hidden.containerInlinePx ?? null;
   containerBlockPxOpen = hidden.containerBlockPx ?? null;
-  return scrubSplitPairs(scrubDeskHide(scrubTinyFaces(cleaned, hidden), hidden), hidden);
+  return scrubEditorFace(scrubSplitPairs(scrubDeskHide(scrubTinyFaces(cleaned, hidden), hidden), hidden), hidden);
 }
 
 function scrubTinyFaceBody(body: string, hidden: Set<string>): string {
@@ -12326,6 +12528,7 @@ function fontShorthandHides(raw: string): boolean {
     if (fontFaceHuge(head)) return true;
     if ((writingGlyph() || activeInk) && containerInlineFace(head)) return true;
     if (cqFaceTooSmall(head, containerInlinePxOpen, "inline") || cqFaceTooSmall(head, containerBlockPxOpen, "block")) return true;
+    if (writingGlyph() && faceResolvesTiny(head)) return true;
     return hidesAsZero(head) || fontFaceTiny(head);
   }
   return false;

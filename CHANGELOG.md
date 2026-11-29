@@ -1,3 +1,23 @@
+# Quire 1.9.98 — The first screen still has the writing
+
+Released 29 November 2026.
+
+1.9.97 still let a rect written with auto stop at 270px, a round() width of 36% do the same, a sheet colour or a hairline face on the editor class blank the line, a nowrap clip of 36% or 270px take page. off, one clipped grid track of that width do the same, an absolute top of -36px or an absolute left of -90px walk the words off, and min() or clamp() shrink the face to 7px. Scored again on the same desk. A rule that still shows the writing stays. A window of 38% still leaves a scrap of page. 300px stays. A face of 8px still reads. An absolute top of -32px still shows the sentence. An absolute left of -80px still leaves a letter of fox. A relative top of -40px stays. right of -90px stays. #1c1917 stays. A class hook stays. Colour stays.
+
+- **A rect of auto can no longer stop at 270px.** `rect(auto 270px auto 0)` is dropped on the writing. `rect(auto 300px auto 0)` still shows the sentence. A class hook stays. Colour stays.
+- **round() can no longer hide a 36% window.** `xywh(0 0 round(36%, 1px) 100%)` is dropped on the writing. `round(38%, 1px)` still leaves a scrap of page. A class hook stays.
+- **The editor class can no longer paint the sheet or a hairline.** `.quire-doc` and `.paper-body` lose a colour that sits on the sheet, and a face of 7px or less, including `font-size: 0` and `min(7px, 2rem)`. `#1c1917` stays. `#ece6dc` stays. `8px` and `1.125rem` stay. `display`, `width`, and `clip-path` stay. A class hook stays.
+- **A nowrap line clipped to 36% or 270px can no longer take page.** The width is dropped. `38%`, `45%`, `18em`, and `300px` stay. A width without nowrap stays. A class hook stays. Colour stays.
+- **One clipped grid track can no longer take the line.** `grid-template-columns` of `8px`, `36%`, or `270px` is dropped when the writing is a grid and the box clips. `38%` and `300px` stay. Two tracks stay. A track with no clip stays. A row of 8px on a star stays. A class hook stays.
+- **An absolute line can no longer sit at -36px or -90px.** `top: -36px` and `left: -90px` are dropped. The position stays. `top: -32px` still shows the sentence. A relative `top: -40px` stays. `left: -80px` stays. `right: -90px` stays. A fixed footer stays. A class hook stays.
+- **min(), clamp(), and an attr() fallback can no longer shrink the writing to a hairline.** `min(7px, 2rem)`, `clamp(0px, 1vw, 6px)`, and `attr(data-size, 0px)` are dropped on the writing. `min(8px, 2rem)` stays. `1.125rem` stays. `*{font-size:5px}` stays. A class hook stays. Colour stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.97 — The first screen still has the writing
 
 Released 29 November 2026.
