@@ -1,3 +1,19 @@
+# Quire 1.9.96 — The first screen still has the writing
+
+Released 29 November 2026.
+
+1.9.95 still let a short window written as a polygon, a shape, or a path take a word off the open line, including a 40px triangle, a shape drawn with hline or line by, and a window parked on the right. A mask parked 18px down still blanked the line when the position was four values, 1em, 1lh, 2ch, or 1.125rem. A pixel circle or ellipse that missed the line still took The or page. A centred circle on html or body of 200px, 560px, 40%, or 45%, an ellipse of 200px by 80px or 40%, and an xywh of 240px by 120px still missed the open line. Scored again on the same desk. A rule that still shows the writing stays. A window of 38% still leaves the sentence through open. 300px still leaves a scrap of page. A mask parked 16px, or 1rem, still shows the sentence. circle(580px) and circle(50%) on html still show it. An ellipse of 50% still shows it. An xywh of 700px by 200px still shows it. A class hook stays. Colour stays.
+
+- **A clip that does not cover the open line can no longer take a word.** A polygon, shape, or path that stops at or before 270px is dropped on the writing, including a 40px triangle, `hline` / `vline`, and `line by`. The same clip parked on the right, from 400px, is dropped too. `38%` still leaves the sentence through open. A 300px box still leaves a scrap of page. A 300px triangle does not, so it is dropped. A class hook stays. Colour stays.
+- **A mask parked 18px down the line can no longer blank it.** `left 0 top 18px`, `0 1em`, `0 1lh`, `0 2ch`, `0 1.125rem`, and `-webkit-mask-position-y: 18px` are dropped when the mask does not repeat. The image stays. `16px`, `0.9em`, `0.5lh`, and `1rem` still show the sentence. A class hook stays.
+- **A round clip that misses the line can no longer take a word.** `circle(200px)` on the writing takes The off. `circle(135px at 0px 12px)` and `circle(180px at 0px 12px)` take page. off. `ellipse(135px 80px at 135px 20px)` and `ellipse(160px 40px at 0px 20px)` do the same. `circle(380px)`, `circle(300px at 0px 12px)`, and `circle(340px at 0px 12px)` still leave the sentence. On html or body, `circle(200px)`, `circle(560px)`, `circle(40%)`, `circle(45%)`, `ellipse(200px 80px)`, `ellipse(40% 40%)`, and `xywh(0 0 240px 120px)` are dropped. `circle(580px)`, `circle(50%)`, `ellipse(50% 50%)`, and `xywh(0 0 700px 200px)` still show the sentence. A percent circle on the writing keeps its own rule. A class hook stays. Colour stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.95 — The first screen still has the writing
 
 Released 28 November 2026.

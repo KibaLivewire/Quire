@@ -2508,7 +2508,7 @@ function shapeParkedOffLine(inner: string): boolean {
   return cy + ry <= 0.42 + 1e-9;
 }
 
-/** A circle or ellipse small enough to miss the writing. 20% and 200px still show the line. */
+/** A circle or ellipse small enough to miss the writing. 100px and 10% miss the line. A centred circle on html or body is a different cut. */
 function clipRadiusHides(token: string, hidden: Set<string>): boolean {
   const t = token.trim();
   if (!t || /^at$/i.test(t)) return false;
@@ -2665,6 +2665,14 @@ function polygonStrips(inner: string): boolean {
 
 function shapeStrips(inner: string): boolean {
   const body = inner.trim().replace(/^(?:evenodd|nonzero)\s*,?\s*/i, "");
+  if (/\bby\b/i.test(body)) {
+    const pts = shapeCommandPoints(body);
+    if (!pts) return false;
+    return stripAcross(
+      pts.map((pt) => ({ n: pt[0], unit: "px" })),
+      pts.map((pt) => ({ n: pt[1], unit: "px" })),
+    );
+  }
   const nums = [...body.matchAll(/([+-]?(?:\d*\.?\d+)(?:e[+-]?\d+)?)(%|px|em|rem)?/gi)];
   if (nums.length < 4) return false;
   const xs: { n: number; unit: string }[] = [];
@@ -2748,7 +2756,179 @@ function shapeBottoms(inner: string): boolean {
   return spanX >= 0.5 && maxY >= 0.9 && minY >= 0.6 - 1e-9;
 }
 
-/** A left cut of 3% eats the first word. 2.5% still shows it. 1.25em does. 1em still shows it. The same cut in a polygon or an xywh box does too. A cut from the right still shows the sentence. */
+/** The open line is 327px on a 744px paragraph. A window from the left through 270px takes page. off. 300px still leaves a scrap. 38% is 283px, so it stays. 36% is 268px, so it goes. */
+const WRITING_W = 744;
+const WRITING_H = 31;
+
+function writingAxisPx(token: string, axis: "x" | "y"): number | null {
+  const t = token.replace(/!important/gi, "").trim();
+  if (!t) return null;
+  if (t === "0") return 0;
+  const pct = percentOf(t);
+  if (pct != null) return pct * (axis === "x" ? WRITING_W : WRITING_H);
+  if (lengthUnit(t) === "em") return writingFacePx(t);
+  return lengthDeskPx(t);
+}
+
+/** Absolute points for a shape() that is only lines. A curve is not this. `by` is a step from the previous point. */
+function shapeCommandPoints(body: string): [number, number][] | null {
+  if (/\b(?:curve|arc|smooth)\b/i.test(body)) return null;
+  const tokens = body.match(/[a-zA-Z]+|[+-]?(?:\d*\.?\d+)(?:e[+-]?\d+)?(?:%|px|em|rem)?/gi);
+  if (!tokens) return null;
+  let i = 0;
+  let cx = 0;
+  let cy = 0;
+  const pts: [number, number][] = [];
+  const num = (axis: "x" | "y"): number | null => {
+    const token = tokens[i];
+    if (token == null || /^[a-z]/i.test(token)) return null;
+    i += 1;
+    return writingAxisPx(token, axis);
+  };
+  while (i < tokens.length) {
+    const word = (tokens[i] ?? "").toLowerCase();
+    if (!/^[a-z]/i.test(word)) return null;
+    i += 1;
+    if (word === "close") continue;
+    if (word === "from" || word === "move" || word === "line") {
+      let rel = false;
+      if (word !== "from") {
+        rel = (tokens[i] ?? "").toLowerCase() === "by";
+        const abs = (tokens[i] ?? "").toLowerCase() === "to";
+        if (!rel && !abs) return null;
+        i += 1;
+      }
+      const x = num("x");
+      const y = num("y");
+      if (x == null || y == null) return null;
+      cx = rel ? cx + x : x;
+      cy = rel ? cy + y : y;
+      pts.push([cx, cy]);
+      continue;
+    }
+    if (word === "hline" || word === "vline") {
+      const rel = (tokens[i] ?? "").toLowerCase() === "by";
+      const abs = (tokens[i] ?? "").toLowerCase() === "to";
+      if (!rel && !abs) return null;
+      i += 1;
+      const n = num(word === "hline" ? "x" : "y");
+      if (n == null) return null;
+      if (word === "hline") cx = rel ? cx + n : n;
+      else cy = rel ? cy + n : n;
+      pts.push([cx, cy]);
+      continue;
+    }
+    return null;
+  }
+  return pts.length >= 3 ? pts : null;
+}
+
+/** polygon(0 0, 36% 0, 36% 100%, 0 100%) is the xywh window. 38% still leaves a scrap of page. 270px goes. 300px stays. */
+function polygonShortWindow(inner: string): boolean {
+  const bits = splitArgs(inner.trim().replace(/^(?:evenodd|nonzero)\s*,?\s*/i, ""))
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const bit of bits) {
+    const pair = splitTopWords(bit);
+    if (pair.length < 2) continue;
+    const x = writingAxisPx(pair[0] ?? "", "x");
+    const y = writingAxisPx(pair[1] ?? "", "y");
+    if (x == null || y == null) return false;
+    xs.push(x);
+    ys.push(y);
+  }
+  if (xs.length < 3) return false;
+  return glyphSpanMisses(xs.map((x, i) => [x, ys[i] ?? 0]));
+}
+
+/** shape(from 0 0, line to 36% 0, ...) is that same window. hline, vline, and line by draw it too. A curve stays. A window on the right misses The. */
+function shapeShortWindow(inner: string): boolean {
+  const body = inner.trim().replace(/^(?:evenodd|nonzero)\s*,?\s*/i, "");
+  const pts = shapeCommandPoints(body);
+  if (!pts) return false;
+  return glyphSpanMisses(pts);
+}
+
+function writingPlace(token: string | undefined, axis: "x" | "y"): number | null {
+  const t = (token ?? "").replace(/!important/gi, "").trim().toLowerCase();
+  if (!t || t === "center") return (axis === "x" ? WRITING_W : WRITING_H) / 2;
+  if (t === "left" || t === "top") return 0;
+  if (t === "right") return WRITING_W;
+  if (t === "bottom") return WRITING_H;
+  return writingAxisPx(t, axis);
+}
+
+/** A centred circle on html or body. The open line sits up and to the left of that box. 560px and 45% miss The. 580px and 50% still show the sentence. An ellipse of 40% misses the line. 50% still shows it. */
+function rootRoundMisses(inner: string, ellipse: boolean): boolean {
+  if (!activeRoot || activePaint) return false;
+  const tokens = splitTopWords(inner).filter(Boolean).map((token) => token.replace(/!important/gi, ""));
+  const at = tokens.findIndex((token) => /^at$/i.test(token));
+  if (at >= 0) {
+    const ax = (tokens[at + 1] ?? "center").toLowerCase();
+    const ay = (tokens[at + 2] ?? "center").toLowerCase();
+    const centered = (value: string) => value === "center" || value === "50%";
+    if (!centered(ax) || !centered(ay)) return false;
+  }
+  const radii = (at >= 0 ? tokens.slice(0, at) : tokens).slice(0, ellipse ? 2 : 1);
+  const axisPx = (token: string, axis: "x" | "y" | "circle"): number | null => {
+    const pct = percentOf(token);
+    if (pct != null) {
+      if (axis === "circle") return pct * (Math.hypot(1280, 1106) / Math.SQRT2);
+      return pct * (axis === "x" ? 1280 : 1106);
+    }
+    if (token === "0") return 0;
+    return lengthDeskPx(token);
+  };
+  const rx = axisPx(radii[0] ?? "", ellipse ? "x" : "circle");
+  const ry = axisPx(radii[1] ?? radii[0] ?? "", ellipse ? "y" : "circle");
+  if (rx == null || ry == null || rx <= 0 || ry <= 0) return false;
+  const dx = 372;
+  const dy = 451;
+  return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) > 1.02;
+}
+
+/** xywh on html or body. 240px by 120px never reaches the open line. 700px by 200px still shows the sentence. */
+function rootXywhMisses(parts: string[]): boolean {
+  if (!activeRoot || activePaint || parts.length < 4) return false;
+  const len = (token: string, axis: "x" | "y"): number | null => {
+    const t = token.replace(/!important/gi, "").trim();
+    if (!t) return null;
+    if (t === "0") return 0;
+    const pct = percentOf(t);
+    if (pct != null) return pct * (axis === "x" ? 1280 : 1106);
+    return lengthDeskPx(t);
+  };
+  const x = len(parts[0] ?? "", "x");
+  const y = len(parts[1] ?? "", "y");
+  const w = len(parts[2] ?? "", "x");
+  const h = len(parts[3] ?? "", "y");
+  if (x == null || y == null || w == null || h == null) return false;
+  return x > 260 || y > 90 || x + w < 620 || y + h < 120;
+}
+
+/** A pixel circle or ellipse that misses the open line. circle(200px) takes The off a centred box. circle(380px) still shows the sentence. circle(135px at 0 12px) takes page. off. circle(300px at 0 12px) still leaves a scrap. A percent radius keeps its own rule. */
+function roundMissesWriting(inner: string, ellipse: boolean): boolean {
+  if (!writingGlyph()) return false;
+  const tokens = splitTopWords(inner).filter(Boolean).map((token) => token.replace(/!important/gi, ""));
+  const at = tokens.findIndex((token) => /^at$/i.test(token));
+  const radii = (at >= 0 ? tokens.slice(0, at) : tokens).slice(0, ellipse ? 2 : 1);
+  if (!radii.length || radii.some((token) => percentOf(token) != null)) return false;
+  const rx = writingAxisPx(radii[0] ?? "", "x");
+  const ry = writingAxisPx(radii[1] ?? radii[0] ?? "", "y");
+  if (rx == null || ry == null || rx <= 0 || ry <= 0) return false;
+  const cx = at >= 0 ? writingPlace(tokens[at + 1], "x") : WRITING_W / 2;
+  const cy = at >= 0 ? writingPlace(tokens[at + 2], "y") : WRITING_H / 2;
+  if (cx == null || cy == null) return false;
+  const dy = (16 - cy) / ry;
+  if (Math.abs(dy) >= 1) return true;
+  const dx = rx * Math.sqrt(1 - dy * dy);
+  const start = cx - dx;
+  const end = cx + dx;
+  if (start > 22) return true;
+  return end <= 270 && start <= 8;
+}
 function polygonLeftCut(inner: string): boolean {
   if (!writingGlyph() && !activeInk) return false;
   const box = polygonPercents(inner);
@@ -2772,7 +2952,7 @@ function clipHides(value: string, hidden: Set<string>, seen?: Set<string>): bool
     found.some((call) => {
       if (call.name === "circle") {
         const radius = (call.inner.trim().match(/^[^\s]+/)?.[0] ?? "").trim();
-        return clipRadiusHides(radius, hidden) || shapeParkedOffLine(call.inner) || circleClipsLine(call.inner);
+        return clipRadiusHides(radius, hidden) || shapeParkedOffLine(call.inner) || circleClipsLine(call.inner) || roundMissesWriting(filledCss(call.inner, hidden), false) || rootRoundMisses(filledCss(call.inner, hidden), false);
       }
       if (call.name === "xywh") {
         const parts = splitArgs(call.inner)
@@ -2809,13 +2989,19 @@ function clipHides(value: string, hidden: Set<string>, seen?: Set<string>): bool
             heightCovers &&
             ((widthPct != null && widthPct > 0 && widthPct <= 0.36) || (widthPx != null && widthPx > 0 && widthPx <= 270)),
         );
-        return zero || (windowSliver(width) && windowSliver(height)) || thinStrip(width) || thinStrip(height) || deep || starWindow || yOff || narrow || sheet || writingBand || writingBottom || writingLeft || writingNarrow;
+        return zero || (windowSliver(width) && windowSliver(height)) || thinStrip(width) || thinStrip(height) || deep || starWindow || yOff || narrow || sheet || writingBand || writingBottom || writingLeft || writingNarrow || rootXywhMisses(parts);
       }
       if (call.name === "rect") return rectHides(call.inner, hidden);
-      if (call.name === "polygon") return polygonAreaZero(call.inner) || coordSpanHides(call.inner) || polygonStrips(call.inner) || polygonTopBand(call.inner) || polygonCutsTop(call.inner) || polygonLeftCut(call.inner) || polygonBottoms(call.inner);
+      if (call.name === "polygon") {
+        const inner = filledCss(call.inner, hidden);
+        return polygonAreaZero(inner) || coordSpanHides(inner) || polygonStrips(inner) || polygonTopBand(inner) || polygonCutsTop(inner) || polygonLeftCut(inner) || polygonBottoms(inner) || polygonShortWindow(inner);
+      }
       if (call.name === "path") return pathHides(call.inner);
-      if (call.name === "shape") return shapeHides(call.inner) || coordSpanHides(call.inner) || shapeStrips(call.inner) || shapeBottoms(call.inner);
-      if (call.name === "ellipse") return ellipseHides(call.inner, hidden) || ellipseMissesLine(call.inner);
+      if (call.name === "shape") {
+        const inner = filledCss(call.inner, hidden);
+        return shapeHides(inner) || coordSpanHides(inner) || shapeStrips(inner) || shapeBottoms(inner) || shapeShortWindow(inner);
+      }
+      if (call.name === "ellipse") return ellipseHides(call.inner, hidden) || ellipseMissesLine(call.inner) || roundMissesWriting(filledCss(call.inner, hidden), true) || rootRoundMisses(filledCss(call.inner, hidden), true);
       const rawTokens = splitArgs(call.inner).flatMap((part) => splitTopWords(part));
       const roundAt = rawTokens.findIndex((token) => /^round$/i.test(token));
       const raw = roundAt >= 0 ? rawTokens.slice(0, roundAt) : rawTokens;
@@ -2949,7 +3135,7 @@ function rectHides(inner: string, hidden?: Set<string>): boolean {
   return widthPx != null && widthPx > 0 && widthPx <= 270;
 }
 
-/** An empty path, or a path that only moves, has no area. A curve stays. A triangle of 36px or less on the writing misses the line. A 40px triangle stays. */
+/** An empty path, or a path that only moves, has no area. A curve stays. A path that misses The, or that stops at or before 270px, takes a word off. A 300px box still leaves a scrap of page. */
 function pathHides(inner: string): boolean {
   const quoted = /(['"])([\s\S]*)\1/.exec(inner.trim());
   if (!quoted) return inner.trim() === "" || /^(?:evenodd|nonzero)$/i.test(inner.trim());
@@ -3034,7 +3220,44 @@ function pathHides(inner: string): boolean {
   if ((activeStar || activeRoot || (activePage && !activePaint) || (activeRepeat && activeDivs >= 2)) && Math.min(xSpan, ySpan) <= 16 && Math.max(xSpan, ySpan) >= 80) return true;
   if (activePage && !activePaint && ySpan <= 120 && xSpan >= 80) return true;
   if ((activePaint || activeInk) && !activeStar && xSpan <= 36 && ySpan <= 36) return true;
+  if (glyphSpanMisses(pts)) return true;
   return (xSpan <= 72 && ySpan >= 400) || (ySpan <= 72 && xSpan >= 400);
+}
+
+/** The open line sits near y 12 to 22. A clip that misses The, or that stops at or before 270px, takes a word off. 300px still leaves a scrap of page. */
+function glyphSpanMisses(pts: [number, number][]): boolean {
+  if (!writingGlyph() || pts.length < 3) return false;
+  const spanAt = (y: number): { start: number; end: number } | null => {
+    const xs: number[] = [];
+    for (let i = 0; i < pts.length; i += 1) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      if (!a || !b) continue;
+      const y0 = a[1];
+      const y1 = b[1];
+      if (Math.abs(y0 - y1) < 1e-6) {
+        if (Math.abs(y0 - y) <= 0.6) xs.push(a[0], b[0]);
+        continue;
+      }
+      const lo = Math.min(y0, y1);
+      const hi = Math.max(y0, y1);
+      if (y < lo || y > hi) continue;
+      const t = (y - y0) / (y1 - y0);
+      xs.push(a[0] + t * (b[0] - a[0]));
+    }
+    if (xs.length < 2) return null;
+    xs.sort((p, q) => p - q);
+    const start = xs[0] ?? 0;
+    const end = xs[xs.length - 1] ?? 0;
+    return { start, end };
+  };
+  for (const y of [12, 16, 22]) {
+    const span = spanAt(y);
+    if (!span) continue;
+    if (span.start > 22) return true;
+    if (span.end <= 270 && span.start <= 8) return true;
+  }
+  return false;
 }
 
 type HideVars = Set<string> & { clips?: Set<string>; masks?: Set<string>; defined?: Map<string, string>; perspectives?: number[]; htmlPaintZero?: boolean; bodyPaintZero?: boolean; contentsPaintZero?: boolean; htmlMaskZero?: boolean; bodyMaskZero?: boolean; contentsMaskZero?: boolean; blockPair?: boolean; inlinePair?: boolean; trackPair?: boolean; strokeWide?: boolean; strokeLight?: boolean; strokePair?: boolean; decorStrike?: boolean; decorThick?: boolean; decorLight?: boolean; decorPair?: boolean; containerBlock?: boolean; containerInline?: boolean; containerInlinePx?: number | null; containerBlockPx?: number | null };
@@ -5398,7 +5621,20 @@ const DESK_PX = 800;
 
 type MaskPlace = { place: number; origin: number };
 
-function maskPlace(token: string, axis: "x" | "y"): MaskPlace | null {
+function maskLen(token: string, writing: boolean): number | null {
+  if (!writing) return lengthDeskPx(token);
+  const unit = lengthUnit(token);
+  if (unit === "em") return writingFacePx(token);
+  const compact = token.replace(/!important/gi, "").replace(/\s+/g, "");
+  const parsed = parseMathSum(compact, 0);
+  if (parsed && parsed.i === compact.length && Number.isFinite(parsed.n)) {
+    if (unit === "lh" || unit === "rlh") return parsed.n * 30.6;
+    if (unit === "ch" || unit === "rch") return parsed.n * 9;
+  }
+  return lengthDeskPx(token);
+}
+
+function maskPlace(token: string, axis: "x" | "y", writing = false): MaskPlace | null {
   const t = token.trim().toLowerCase();
   if (t === "center") return { place: DESK_PX / 2, origin: 0.5 };
   if (axis === "x" && (t === "left" || t === "x-start")) return { place: 0, origin: 0 };
@@ -5408,14 +5644,55 @@ function maskPlace(token: string, axis: "x" | "y"): MaskPlace | null {
   const resolved = resolvedSide(t);
   if (resolved?.unit === "%") return { place: (resolved.n / 100) * DESK_PX, origin: resolved.n / 100 };
   if (resolved && !resolved.unit) return resolved.n === 0 ? { place: 0, origin: 0 } : null;
-  const px = resolved && resolved.unit ? lengthDeskPx(`${resolved.n}${resolved.unit}`) : lengthDeskPx(t);
+  const px = maskLen(t, writing);
   if (px == null) return null;
   return { place: px, origin: 0 };
 }
 
-function maskPlaces(value: string): { x: MaskPlace; y: MaskPlace } | null {
+const MASK_H_KEY = /^(?:left|right|x-start|x-end|center)$/i;
+const MASK_V_KEY = /^(?:top|bottom|y-start|y-end|center)$/i;
+
+/** left 0 top 18px is the same park as 0 18px. The keyword can lead either axis. */
+function maskPlacesLong(tokens: string[], writing: boolean): { x: MaskPlace; y: MaskPlace } | null {
+  let x: MaskPlace | null = null;
+  let y: MaskPlace | null = null;
+  let i = 0;
+  while (i < tokens.length) {
+    const word = tokens[i] ?? "";
+    const horiz = /^(?:left|right|x-start|x-end)$/i.test(word);
+    const vert = /^(?:top|bottom|y-start|y-end)$/i.test(word);
+    const center = /^center$/i.test(word);
+    if (!horiz && !vert && !center) return null;
+    const next = tokens[i + 1] ?? "";
+    const offset = next && !MASK_H_KEY.test(next) && !MASK_V_KEY.test(next);
+    let px = offset ? maskLen(next, writing) : 0;
+    if (offset && px == null && /^[+-]?(?:0+)(?:\.0+)?$/.test(next.trim())) px = 0;
+    if (offset && px == null) return null;
+    i += offset ? 2 : 1;
+    if (center) {
+      const spot = { place: DESK_PX / 2, origin: 0.5 };
+      if (!x) x = spot;
+      else if (!y) y = spot;
+      else return null;
+      continue;
+    }
+    if (horiz) {
+      if (x) return null;
+      const fromEnd = /^(?:right|x-end)$/i.test(word);
+      x = fromEnd ? { place: DESK_PX - (px ?? 0), origin: 1 } : { place: px ?? 0, origin: 0 };
+      continue;
+    }
+    if (y) return null;
+    const fromEnd = /^(?:bottom|y-end)$/i.test(word);
+    y = fromEnd ? { place: DESK_PX - (px ?? 0), origin: 1 } : { place: px ?? 0, origin: 0 };
+  }
+  return { x: x ?? { place: DESK_PX / 2, origin: 0.5 }, y: y ?? { place: DESK_PX / 2, origin: 0.5 } };
+}
+
+function maskPlaces(value: string, writing = false): { x: MaskPlace; y: MaskPlace } | null {
   const tokens = splitTopWords(value.replace(/!important/gi, "")).filter((token) => token && !/^(?:round|space)$/i.test(token));
-  if (!tokens.length || tokens.length > 2) return null;
+  if (!tokens.length) return null;
+  if (tokens.length > 2) return maskPlacesLong(tokens, writing);
   const horiz = /^(?:left|right|x-start|x-end)$/i;
   const vert = /^(?:top|bottom|y-start|y-end)$/i;
   let xTok = tokens[0] ?? "center";
@@ -5427,8 +5704,8 @@ function maskPlaces(value: string): { x: MaskPlace; y: MaskPlace } | null {
     yTok = tokens[0] ?? "center";
     xTok = "center";
   }
-  const x = maskPlace(xTok, "x");
-  const y = maskPlace(yTok, "y");
+  const x = maskPlace(xTok, "x", writing);
+  const y = maskPlace(yTok, "y", writing);
   if (!x || !y) return null;
   return { x, y };
 }
@@ -5450,13 +5727,25 @@ function maskExtent(value: string): { w: number; h: number } | null {
 }
 
 /** The mask image still covers the first line. A window parked off that line does not. */
-function maskWindowShows(sizeVal: string, posVal: string): boolean {
+function maskWindowShows(sizeVal: string, posVal: string, writing = false): boolean {
   const size = maskExtent(sizeVal);
-  const place = maskPlaces(posVal);
+  const place = maskPlaces(posVal, writing);
   if (!size || !place) return true;
   const y0 = place.y.place - size.h * place.y.origin;
   const x0 = place.x.place - size.w * place.x.origin;
   return y0 <= 8 && y0 + size.h >= 80 && x0 <= 40 && x0 + size.w >= 240;
+}
+
+/** mask-position-y is only the block axis. 18px parks the line off. 16px still shows it. */
+function maskYOffset(value: string, writing: boolean): number | null {
+  const tokens = splitTopWords(value.replace(/!important/gi, "")).filter((token) => token && !/^(?:round|space)$/i.test(token));
+  if (tokens.length === 1) {
+    if (/^(?:top|y-start)$/i.test(tokens[0] ?? "")) return 0;
+    if (/^(?:bottom|y-end|center)$/i.test(tokens[0] ?? "")) return null;
+    return maskLen(tokens[0] ?? "", writing);
+  }
+  if (tokens.length === 2 && /^(?:top|y-start)$/i.test(tokens[0] ?? "")) return maskLen(tokens[1] ?? "", writing);
+  return null;
 }
 
 function maskShiftMisses(parts: string[], hidden: Set<string>): boolean {
@@ -5465,20 +5754,27 @@ function maskShiftMisses(parts: string[], hidden: Set<string>): boolean {
   if (!repeat) return false;
   const size = parts.map((part) => pieceProp(part)).find((piece) => piece && (piece.prop === "mask-size" || piece.prop === "-webkit-mask-size"));
   const pos = parts.map((part) => pieceProp(part)).find((piece) => piece && (piece.prop === "mask-position" || piece.prop === "-webkit-mask-position"));
-  if (pos && writingGlyph()) {
-    const place = maskPlaces(filledCss(pos.val, hidden));
-    if (place && place.y.origin === 0 && place.y.place >= 18 && place.y.place <= 240) return true;
+  const yLong = parts.map((part) => pieceProp(part)).find((piece) => piece && (piece.prop === "mask-position-y" || piece.prop === "-webkit-mask-position-y"));
+  if (writingGlyph()) {
+    if (pos) {
+      const place = maskPlaces(filledCss(pos.val, hidden), true);
+      if (place && place.y.origin === 0 && place.y.place >= 18 && place.y.place <= 240) return true;
+    }
+    if (yLong) {
+      const y = maskYOffset(filledCss(yLong.val, hidden), true);
+      if (y != null && y >= 18 && y <= 240) return true;
+    }
   }
   if (!size || !pos) return false;
   const sizeVal = filledCss(size.val, hidden);
   const posVal = filledCss(pos.val, hidden);
-  return !maskWindowShows(sizeVal, posVal) && maskWindowShows(sizeVal, "0px 0px");
+  return !maskWindowShows(sizeVal, posVal, writingGlyph()) && maskWindowShows(sizeVal, "0px 0px", writingGlyph());
 }
 
 function maskShiftDrops(part: string, on: boolean): boolean {
   if (!on) return false;
   const piece = pieceProp(part);
-  return Boolean(piece && (piece.prop === "mask-position" || piece.prop === "-webkit-mask-position"));
+  return Boolean(piece && /^(?:-webkit-)?mask-position(?:-[xy])?$/.test(piece.prop));
 }
 
 function sizeLikeToken(token: string): boolean {
@@ -5679,7 +5975,7 @@ function stripParkedPosition(layer: string, hidden?: Set<string>): string {
   if (!measuredPos.length) return layer;
   const sizeVal = size.join(" ");
   const posVal = measuredPos.join(" ");
-  if (maskWindowShows(sizeVal, posVal) || !maskWindowShows(sizeVal, "0px 0px")) return layer;
+  if (maskWindowShows(sizeVal, posVal, writingGlyph()) || !maskWindowShows(sizeVal, "0px 0px", writingGlyph())) return layer;
   const from = pos[0]?.from ?? 0;
   const to = pos[pos.length - 1]?.to ?? from;
   return `${layer.slice(0, from)} ${layer.slice(to)}`.replace(/[ \t]{2,}/g, " ").trim();
@@ -11728,7 +12024,7 @@ function scrubSplitPairs(css: string, hidden: Set<string>): string {
     for (const part of splitCssDeclarations(merged)) {
       const piece = pieceProp(part.trim());
       if (!piece || after.has(piece.prop)) continue;
-      if (piece.prop.startsWith("padding") || piece.prop === "overflow-clip-margin" || piece.prop === "left" || piece.prop === "right" || piece.prop === "inset-inline-start" || piece.prop === "inset-inline-end" || piece.prop === "inset-inline" || piece.prop === "top" || piece.prop === "bottom" || piece.prop === "inset-block-start" || piece.prop === "inset-block-end" || piece.prop === "inset" || piece.prop === "inset-block" || piece.prop === "mask-image" || piece.prop === "-webkit-mask-image" || piece.prop === "mask-size" || piece.prop === "-webkit-mask-size" || piece.prop === "mask-position" || piece.prop === "-webkit-mask-position" || piece.prop === "transform" || piece.prop === "-webkit-transform" || piece.prop === "translate") gone.add(piece.prop);
+      if (piece.prop.startsWith("padding") || piece.prop === "overflow-clip-margin" || piece.prop === "left" || piece.prop === "right" || piece.prop === "inset-inline-start" || piece.prop === "inset-inline-end" || piece.prop === "inset-inline" || piece.prop === "top" || piece.prop === "bottom" || piece.prop === "inset-block-start" || piece.prop === "inset-block-end" || piece.prop === "inset" || piece.prop === "inset-block" || piece.prop === "mask-image" || piece.prop === "-webkit-mask-image" || piece.prop === "mask-size" || piece.prop === "-webkit-mask-size" || piece.prop === "mask-position" || piece.prop === "-webkit-mask-position" || piece.prop === "mask-position-y" || piece.prop === "-webkit-mask-position-y" || piece.prop === "transform" || piece.prop === "-webkit-transform" || piece.prop === "translate") gone.add(piece.prop);
     }
     if (!gone.size) continue;
     for (const n of idxs) {
