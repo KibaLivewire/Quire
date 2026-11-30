@@ -1,3 +1,25 @@
+# Quire 1.9.99 — The first screen still has the writing
+
+Released 30 November 2026.
+
+1.9.98 still let a short window through when it was written in viewport units, inches, min(), max(), clamp(), or a mixed calc. A nowrap line of 21vw, 21vi, or 21svw lost page. So did min(270px, 80vw), max(21vw, 100px), clamp(10px, 21vw, 400px), and calc(100% - 64%). xywh and rect of 21vw, rect of 2.8in, xywh of min(36%) or clamp(36%), inset(0 calc(100% - 270px) 0 0), and an ellipse of 21vw from the left did the same. A no-repeat mask of 21vw left page. off. translate of -7vw walked The fox off, and -12vh left the sheet. An absolute left of -7vw or -22vw, and an absolute top of -4.5vh, did the same. nowrap word-spacing of 3.5vw or 4vw took page. off. 36cqw on the open column did too. Scored again on the same desk. A rule that still shows the writing stays. 22vw still leaves a scrap of page. 38%, 300px, and 23.5vw stay. An ellipse of 40% stays. A mask of 300px stays. translate of -6.25vw still leaves a letter of fox. -6.25vh still shows the sentence. An absolute left of -6.25vw stays. An absolute left of -80px stays. An absolute top of -4vh and -32px stay. A relative shift stays. 3vw of word-spacing with nowrap still leaves a scrap. 4vw without nowrap stays. A cqw with no container stays. A grid track of 21vw still wraps and stays. A class hook stays. Colour stays.
+
+- **A nowrap line can no longer stop at 21vw.** `width: 21vw`, `21vi`, and `inline-size: 21svw` are dropped when the line does not wrap and the box clips. `min(270px, 80vw)`, `max(21vw, 100px)`, `clamp(10px, 21vw, 400px)`, and `calc(100% - 64%)` are dropped too. `22vw`, `38%`, `18em`, and `300px` still show the sentence. A width without nowrap stays. A class hook stays. Colour stays.
+- **A short window can no longer be written in viewport units.** `xywh(0 0 21vw 100%)`, `min(36%, 80%)`, `clamp(0px, 36%, 100%)`, `rect(auto 21vw auto 0)`, and `rect(auto 2.8in auto 0)` are dropped on the writing. `23.5vw` and `300px` still leave a scrap of page. A class hook stays.
+- **An inset can no longer hide 270px inside a calc.** `inset(0 calc(100% - 270px) 0 0)` is dropped on the writing. `calc(100% - 300px)` still shows the sentence. A class hook stays.
+- **An ellipse from the left can no longer stop at 21vw.** `ellipse(21vw 50% at 0 50%)` is dropped on the writing. `40%` still leaves a scrap of page. A centred ellipse stays. A class hook stays.
+- **A mask the width of 21vw can no longer take page.** The size is dropped when the mask does not repeat. The image stays. `300px` still reaches the sentence. The same size on a class hook stays.
+- **A shift of -7vw can no longer walk The fox off.** `translate: -7vw` and `translateX(-21vw)` are dropped. `-6.25vw` still leaves a letter of fox. `-80px` stays. `translateY(-12vh)` is dropped. `-6.25vh` still shows the sentence. `-50px` stays. A class hook stays.
+- **An absolute line can no longer sit at -7vw or -4.5vh.** `left: -7vw` and `left: -22vw` are dropped. `left: -6.25vw` still leaves a letter. `-80px` stays. `top: -4.5vh` is dropped. `top: -4vh` and `top: -32px` still show the sentence. A relative left stays. A fixed footer stays. A class hook stays.
+- **nowrap word-spacing of 3.5vw can no longer take page.** `4vw` and `3.5vw` are dropped when the line does not wrap and the box clips. `3vw` still leaves a scrap of page. The same spacing without nowrap stays. A class hook stays.
+- **36cqw on the open column can no longer take page.** The width is dropped when the recipe is an inline container. `38cqw` stays. `36cqw` with no container stays. A class container stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.98 — The first screen still has the writing
 
 Released 29 November 2026.
