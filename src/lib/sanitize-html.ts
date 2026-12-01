@@ -751,10 +751,7 @@ function scaleFactorHides(value: string): boolean {
 function scaleNumber(token: string): number | null {
   const t = token.replace(/!important/gi, "").trim();
   if (!t || /^(?:none|auto|initial|inherit|unset)$/i.test(t)) return null;
-  const pct = percentOf(t);
-  if (pct != null) return pct;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
+  return filterAmount(t);
 }
 
 /** scale(1.4) from the centre walks The fox ke off the sheet. scale(1.2) still reads. scale(1.5) still walks off. scaleY(0.5) is a ghost. scaleY(0.55) still reads. A stack of divs compounds at 1.15. scale(1.1) on that stack still reads. section scale(1.16) walks the sheet off the first screen. section scale(1.15) still reads. html scale(2) does the same. html scale(1.9) still reads. */
@@ -2627,9 +2624,9 @@ function ellipseLeftWindow(inner: string): boolean {
   const rxToken = (radii[0] ?? "").replace(/!important/gi, "");
   const ry = percentOf((radii[1] ?? radii[0] ?? "").replace(/!important/gi, ""));
   const place = (tokens[at + 1] ?? "").replace(/!important/gi, "").trim().toLowerCase();
-  const cx = place === "left" || hidesAsZero(place) ? 0 : percentOf(place);
+  const cx = place === "left" || hidesAsZero(place) ? 0 : spanPercent(place);
   const placeY = (tokens[at + 2] ?? "").replace(/!important/gi, "").trim().toLowerCase();
-  const cy = !placeY ? null : placeY === "center" ? 0.5 : placeY === "top" ? 0 : placeY === "bottom" ? 1 : hidesAsZero(placeY) ? 0 : percentOf(placeY);
+  const cy = !placeY ? null : placeY === "center" ? 0.5 : placeY === "top" ? 0 : placeY === "bottom" ? 1 : hidesAsZero(placeY) ? 0 : spanPercent(placeY);
   const rxPx = writingSpanPx(rxToken);
   if (rxPx == null || ry == null || cx == null || cy == null) return false;
   if (cx > 0.02) return false;
@@ -2770,11 +2767,7 @@ function windowSliver(token: string): boolean {
 }
 
 function polygonPercents(inner: string): { minX: number; minY: number; maxY: number; spanX: number } | null {
-  const pctOrZero = (token: string): number | null => {
-    const t = token.replace(/!important/gi, "").trim();
-    if (t === "0") return 0;
-    return percentOf(t);
-  };
+  const pctOrZero = (token: string): number | null => spanPercent(token);
   const bits = splitArgs(inner.trim().replace(/^(?:evenodd|nonzero)\s*,?\s*/i, ""))
     .map((part) => part.trim())
     .filter(Boolean);
@@ -2916,11 +2909,7 @@ function polygonLeftWindow(inner: string): boolean {
 }
 
 function polygonPercentArea(inner: string): number | null {
-  const pctOrZero = (token: string): number | null => {
-    const t = token.replace(/!important/gi, "").trim();
-    if (t === "0") return 0;
-    return percentOf(t);
-  };
+  const pctOrZero = (token: string): number | null => spanPercent(token);
   const bits = splitArgs(inner.trim().replace(/^(?:evenodd|nonzero)\s*,?\s*/i, ""))
     .map((part) => part.trim())
     .filter(Boolean);
@@ -4666,6 +4655,19 @@ function percentOf(token: string): number | null {
   const n = Number(t.slice(0, -1));
   if (!Number.isFinite(n)) return null;
   return n / 100;
+}
+
+/** 36% and calc(36% * tan(45deg)) are the same share of the open line. A pixel length stays unread here. */
+function spanPercent(token: string): number | null {
+  const t = token.replace(/!important/gi, "").trim();
+  if (!t) return null;
+  if (t === "0") return 0;
+  const pct = percentOf(t);
+  if (pct != null) return pct;
+  if (!t.includes("%")) return null;
+  const px = writingSpanPx(t);
+  if (px == null || !Number.isFinite(px)) return null;
+  return px / WRITING_W;
 }
 
 /** calc(36%) is 36%. A sum stays unread here. */
@@ -7955,7 +7957,7 @@ function indentPercentDrops(parts: string[]): (part: string) => boolean {
     const piece = pieceProp(part);
     if (!piece || piece.prop !== "text-indent") return false;
     const token = piece.val.replace(/!important/gi, "").trim();
-    const pct = percentOf(token);
+    const pct = spanPercent(token);
     return pct != null && pct >= 0.6;
   };
 }
@@ -8470,7 +8472,7 @@ function nowrapClipDrops(parts: string[], hidden: Set<string>): (part: string) =
   };
 }
 
-/** One grid track of 36% or 270px, clipped, takes page. off the line. 38% and 300px still show the sentence. Two tracks stay. The track is dropped. The grid and the clip stay. A track with no clip stays. */
+/** One grid track of 36% or 270px, clipped, takes page. off the line. calc(36% * tan(45deg)) is that same track. 38% and 300px still show the sentence. Two tracks stay. The track is dropped. The grid and the clip stay. A track with no clip stays. */
 function gridTrackDrops(parts: string[]): (part: string) => boolean {
   if (!writingGlyph()) return () => false;
   const grid = parts.some((part) => {
@@ -8491,7 +8493,7 @@ function gridTrackDrops(parts: string[]): (part: string) => boolean {
     const tracks = splitTopWords(piece.val.replace(/!important/gi, "")).filter((token) => token && !/^(?:auto|min-content|max-content|none|subgrid)$/i.test(token));
     if (tracks.length !== 1) return false;
     const token = plainMeasure(tracks[0] ?? "");
-    const pct = percentOf(token);
+    const pct = spanPercent(token);
     if (pct != null && pct > 0 && pct <= 0.36) return true;
     const px = lengthDeskPx(token);
     return px != null && px > 0 && px <= 270;
@@ -8892,7 +8894,7 @@ function nearInt(q: number): boolean {
   return Number.isFinite(q) && Math.abs(q) < 1e12 && Math.abs(q - Math.round(q)) < 1e-9;
 }
 
-/** Exact sine and cosine. An angle that is not an exact zero stays, including sin(90deg). */
+/** Exact sine and cosine, including half angles whose sine or cosine is 0, 1/2, or 1. tan(45deg) is 1. An angle that is not one of those stays. */
 function angleSinCos(arg: MathQty): { sin: number; cos: number } | null {
   const keys = Object.keys(arg.u);
   if (keys.length > 1) return null;
@@ -8922,15 +8924,31 @@ function angleSinCos(arg: MathQty): { sin: number; cos: number } | null {
   }
   if (unit === "deg" || unit === "turn" || unit === "grad") {
     const deg = unit === "deg" ? n : unit === "turn" ? n * 360 : n * 0.9;
-    if (nearInt(deg / 180)) {
-      const k = Math.round(deg / 180);
-      return { sin: 0, cos: k % 2 === 0 ? 1 : -1 };
-    }
-    if (nearInt((deg - 90) / 180)) {
-      const k = Math.round((deg - 90) / 180);
-      return { sin: k % 2 === 0 ? 1 : -1, cos: 0 };
-    }
-    return null;
+    const norm = ((deg % 360) + 360) % 360;
+    const rounded = Math.round(norm);
+    if (Math.abs(norm - rounded) > 1e-6 && Math.abs(norm - 360) > 1e-6) return null;
+    const key = ((rounded % 360) + 360) % 360;
+    const s = Math.sqrt(3) / 2;
+    const h = Math.SQRT1_2;
+    const table: Record<number, { sin: number; cos: number }> = {
+      0: { sin: 0, cos: 1 },
+      30: { sin: 0.5, cos: s },
+      45: { sin: h, cos: h },
+      60: { sin: s, cos: 0.5 },
+      90: { sin: 1, cos: 0 },
+      120: { sin: s, cos: -0.5 },
+      135: { sin: h, cos: -h },
+      150: { sin: 0.5, cos: -s },
+      180: { sin: 0, cos: -1 },
+      210: { sin: -0.5, cos: -s },
+      225: { sin: -h, cos: -h },
+      240: { sin: -s, cos: -0.5 },
+      270: { sin: -1, cos: 0 },
+      300: { sin: -s, cos: 0.5 },
+      315: { sin: -h, cos: h },
+      330: { sin: -0.5, cos: s },
+    };
+    return table[key] ?? null;
   }
   return null;
 }

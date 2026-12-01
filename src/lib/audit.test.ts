@@ -4765,8 +4765,8 @@ describe("page styles", () => {
     assert.equal(/letter-spacing/.test(sanitizePluginCss("p{white-space:nowrap;letter-spacing:0.9vw;color:red}")), false);
     assert.match(sanitizePluginCss("p{white-space:pre;letter-spacing:0.9vw;color:red}"), /pre/);
     assert.equal(/letter-spacing/.test(sanitizePluginCss("p{white-space:pre;letter-spacing:0.9vw;color:red}")), false);
-    assert.match(sanitizePluginCss("p{white-space:nowrap;letter-spacing:0.85vw}"), /0\\.85vw/);
-    assert.match(sanitizePluginCss("p{letter-spacing:0.9vw}"), /0\\.9vw/);
+    assert.match(sanitizePluginCss("p{white-space:nowrap;letter-spacing:0.85vw}"), /0\.85vw/);
+    assert.match(sanitizePluginCss("p{letter-spacing:0.9vw}"), /0\.9vw/);
     const borderLine = sanitizePluginCss("p{box-sizing:border-box;width:100%;border-inline-start:480px solid transparent;overflow:hidden;white-space:nowrap;color:red}");
     assert.equal(/480px/.test(borderLine), false);
     assert.match(borderLine, /nowrap/);
@@ -4774,6 +4774,24 @@ describe("page styles", () => {
     assert.match(sanitizePluginCss("p{box-sizing:border-box;width:100%;border-inline-start:400px solid transparent;overflow:hidden;white-space:nowrap}"), /400px/);
     assert.equal(/word-spacing/.test(sanitizePluginCss("p{white-space:pre;overflow:hidden;word-spacing:3.5vw;color:red}")), false);
     assert.match(sanitizePluginCss("p{white-space:pre;overflow:hidden;word-spacing:3vw}"), /3vw/);
+    assert.equal(/tan\(45deg\)/.test(sanitizePluginCss("p{white-space:nowrap;overflow:hidden;width:calc(270px * tan(45deg));color:red}")), false);
+    assert.match(sanitizePluginCss("p{white-space:nowrap;overflow:hidden;width:calc(270px * tan(45deg));color:red}"), /red/);
+    assert.match(sanitizePluginCss("p{white-space:nowrap;overflow:hidden;width:calc(300px * tan(45deg))}"), /tan\(45deg\)/);
+    assert.equal(/cos\(60deg\)/.test(sanitizePluginCss("p{white-space:nowrap;overflow:hidden;width:calc(540px * cos(60deg));color:red}")), false);
+    assert.match(sanitizePluginCss("p{white-space:nowrap;overflow:hidden;width:calc(600px * cos(60deg))}"), /cos\(60deg\)/);
+    assert.equal(/sin\(30deg\)/.test(sanitizePluginCss("p{white-space:nowrap;overflow:hidden;width:calc(540px * sin(30deg));color:red}")), false);
+    assert.match(sanitizePluginCss("p{white-space:nowrap;overflow:hidden;width:calc(270px * tan(20deg))}"), /tan\(20deg\)/);
+    assert.equal(/tan\(45deg\)/.test(sanitizePluginCss("p{translate:calc(-7vw * tan(45deg));color:red}")), false);
+    assert.match(sanitizePluginCss("p{translate:calc(-6.25vw * tan(45deg))}"), /tan\(45deg\)/);
+    assert.equal(/polygon/i.test(sanitizePluginCss("p{clip-path:polygon(0 0, calc(36% * tan(45deg)) 0, calc(36% * tan(45deg)) 100%, 0 100%);color:red}")), false);
+    assert.match(sanitizePluginCss("p{clip-path:polygon(0 0, calc(38% * tan(45deg)) 0, calc(38% * tan(45deg)) 100%, 0 100%)}"), /38%/);
+    assert.equal(/grid-template-columns/.test(sanitizePluginCss("p{display:grid;grid-template-columns:calc(36% * tan(45deg));overflow:hidden;color:red}")), false);
+    assert.match(sanitizePluginCss("p{display:grid;grid-template-columns:calc(38% * tan(45deg));overflow:hidden}"), /38%/);
+    assert.equal(/text-indent/.test(sanitizePluginCss("p{white-space:nowrap;text-indent:calc(60% * tan(45deg));color:red}")), false);
+    assert.match(sanitizePluginCss("p{white-space:nowrap;text-indent:calc(55% * tan(45deg))}"), /55%/);
+    assert.equal(/scale/i.test(sanitizePluginCss("p{transform:scale(cos(60deg));color:red}")), false);
+    assert.match(sanitizePluginCss("p{transform:scaleY(0.55)}"), /0\.55/);
+    assert.match(sanitizePluginCss(".note{white-space:nowrap;overflow:hidden;width:calc(270px * tan(45deg))}"), /tan\(45deg\)/);
   });
 });
 

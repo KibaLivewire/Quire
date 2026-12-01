@@ -1,3 +1,21 @@
+# Quire 1.9.101 — The first screen still has the writing
+
+Released 1 December 2026.
+
+1.9.100 still let an exact angle stand in for a length it already drops. tan(45deg), tan(0.125turn), and tan(50grad) are 1. cos(60deg), sin(30deg), and sin(150deg) are 1/2. A nowrap or pre line of calc(270px * tan(45deg)), calc(540px * cos(60deg)), or calc(36% * tan(45deg)) lost page. So did a 21vw window, a 36% polygon, an ellipse of 21vw whose centre is calc(50% * tan(45deg)), an inset of 270px, a no-repeat mask of 21vw, a shift of -7vw or -84px or -12vh, an absolute left of -7vw or top of -4.5vh, one clipped grid track of 36%, a nowrap indent of 60%, a 4.8in pad, a 480px inline border, and scale(cos(60deg)), which is the same ghost as scaleY(0.5). Scored again on the same desk. A rule that still shows the writing stays. 22vw, 38%, and 300px still leave page. 23.5vw and an ellipse of 40% stay. -6.25vw still leaves a letter of fox. -80px stays. -6.25vh still shows the sentence. An absolute -4vh stays. 0.85vw and 0.8vw of letter-spacing stay. scaleY(0.55) stays. tan(20deg) stays unread. pre-wrap and pre-line still wrap. A class hook stays. Colour stays.
+
+- **An exact angle can no longer hide 270px.** `calc(270px * tan(45deg))`, `calc(540px * cos(60deg))`, `calc(540px * sin(30deg))`, `calc(36% * tan(45deg))`, and `calc(21vw * tan(45deg))` are dropped on a clipped line that does not wrap, including `white-space: pre`. `calc(300px * tan(45deg))`, `calc(600px * cos(60deg))`, `calc(38% * tan(45deg))`, and `calc(22vw * tan(45deg))` still show the sentence. `tan(20deg)` stays unread. A class hook stays. Colour stays.
+- **The same factor can no longer move the line.** `translate: calc(-7vw * tan(45deg))`, `calc(-84px * tan(45deg))`, and `calc(-12vh * tan(45deg))` are dropped. `-6.25vw` still leaves a letter of fox. `-80px` stays. `-6.25vh` still shows the sentence. An absolute `left: calc(-7vw * tan(45deg))` and `top: calc(-4.5vh * tan(45deg))` are dropped. `-6.25vw`, `-80px`, and `-4vh` stay. A relative shift stays. A class hook stays.
+- **A short window written with that angle is dropped.** `xywh`, `rect`, and `inset` of the 270px window are dropped. `polygon` of `calc(36% * tan(45deg))` is dropped. `38%` and `300px` still leave a scrap of page. `ellipse(calc(21vw * tan(45deg)) 50% at 0 calc(50% * tan(45deg)))` is dropped. `23.5vw` and `40%` stay. A centred ellipse stays. A no-repeat mask of `calc(21vw * tan(45deg))` is dropped. `300px` stays. A class hook stays.
+- **A grid track, an indent, a pad, and a border can no longer hide behind the angle.** One clipped track of `calc(36% * tan(45deg))` is dropped. `38%` and `300px` stay. Two tracks stay. A track with no clip stays. nowrap `text-indent: calc(60% * tan(45deg))` is dropped. `55%` stays. `padding-left: calc(4.8in * tan(45deg))` is dropped. `4.7in` stays. `border-inline-start: calc(480px * tan(45deg))` is dropped on a border-box line that does not wrap and clips. `400px` stays. A class hook stays.
+- **scale(cos(60deg)) can no longer ghost the line.** It is the same as `scale(0.5)` and `scaleY(0.5)`. `scale(1.2)` stays. `scaleY(0.55)` stays. A class hook stays. Colour stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.100 — The first screen still has the writing
 
 Released 1 December 2026.
