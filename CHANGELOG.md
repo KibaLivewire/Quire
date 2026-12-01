@@ -1,3 +1,23 @@
+# Quire 1.9.100 — The first screen still has the writing
+
+Released 1 December 2026.
+
+1.9.99 still let a preserved line take page. off: white-space: pre is the same as nowrap, a width of abs(-36%), hypot(36%, 0px), round(nearest, 36%, 1px), or calc(36% * sibling-index()), a custom property of 21vw, overflow-inline instead of overflow, 36cqmin on the open column, nowrap letter-spacing of 0.9vw, and a 480px inline border on a border-box line. Scored again on the same desk. A rule that still shows the writing stays. 22vw, 38%, and 300px still leave page. pre-wrap and pre-line still wrap. 0.85vw of letter-spacing still leaves pag. 0.8vw still shows the word. 38cqmin stays. A 400px border stays. A class hook stays. Colour stays.
+
+- **A preserved line can no longer pretend it wraps.** `white-space: pre` with a clip of `21vw`, `270px`, or `36%` is dropped the same way nowrap is. `22vw`, `38%`, and `300px` still show the sentence. `pre-wrap` and `pre-line` stay. Word-spacing of `3.5vw` on that preserved line is dropped. `3vw` still leaves a scrap of page. A class hook stays. Colour stays.
+- **A math width can no longer hide 36%.** `abs(-36%)`, `hypot(36%, 0px)`, `round(nearest, 36%, 1px)`, and `calc(36% * sibling-index())` are dropped when the line does not wrap and the box clips. `38%` still leaves a scrap of page. A class hook stays.
+- **A custom property can no longer sneak 21vw back.** `width: var(--w)` with `--w: 21vw`, including an `@property` initial value, is dropped. `22vw` still leaves a scrap of page. A class hook stays.
+- **overflow-inline can no longer stand in for overflow.** A nowrap line of `21vw` is dropped. `22vw` stays. A class hook stays.
+- **36cqmin on the open column can no longer take open page.** The width is dropped when the recipe is an inline container. `38cqmin` stays. A class container stays.
+- **nowrap letter-spacing of 0.9vw can no longer take page.** `0.9vw` is dropped when the line does not wrap. `0.85vw` still leaves pag. `0.8vw` still shows the word. The same spacing without nowrap stays. A class hook stays.
+- **A 480px inline border can no longer eat the line.** `border-inline-start: 480px` is dropped on a border-box line that does not wrap and clips. `400px` still shows the sentence. The wrap and the clip stay. A class hook stays. Colour stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.99 — The first screen still has the writing
 
 Released 30 November 2026.

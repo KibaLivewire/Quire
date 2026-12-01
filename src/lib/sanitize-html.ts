@@ -4674,8 +4674,8 @@ function plainMeasure(token: string): string {
   for (let n = 0; n < 4; n += 1) {
     const rounded = /^round\(([\s\S]*)\)$/i.exec(t);
     if (rounded) {
-      const first = splitArgs(rounded[1] ?? "")[0]?.trim();
-      if (!first) return t;
+      const first = splitArgs(rounded[1] ?? "")[0]?.trim() ?? "";
+      if (!first || /^(?:nearest|to-zero|down|up)$/i.test(first)) return t;
       t = first;
       continue;
     }
@@ -5651,10 +5651,9 @@ function declarationHidesFor(piece: string, hidden: Set<string>, profiles: Sib[]
 }
 
 function isBoxClip(part: string): boolean {
-  const idx = part.indexOf(":");
-  if (idx <= 0) return false;
-  const prop = part.slice(0, idx).trim().toLowerCase().replace(/\s+/g, "");
-  return (prop === "overflow" || prop === "overflow-x" || prop === "overflow-y") && /\b(?:hidden|clip)\b/i.test(part.slice(idx + 1));
+  const piece = pieceProp(part);
+  if (!piece) return false;
+  return overflowClips(piece.prop, piece.val) != null;
 }
 
 function isPaintContain(part: string): boolean {
@@ -6261,7 +6260,10 @@ function isBackTurn(part: string, hidden: Set<string>): boolean {
 function isNowrap(part: string): boolean {
   const piece = pieceProp(part);
   if (!piece) return false;
-  return (piece.prop === "white-space" || piece.prop === "text-wrap" || piece.prop === "text-wrap-mode") && /\bnowrap\b/i.test(piece.val);
+  if (piece.prop === "text-wrap" || piece.prop === "text-wrap-mode") return /\bnowrap\b/i.test(piece.val);
+  if (piece.prop !== "white-space") return false;
+  const tokens = piece.val.replace(/!important/gi, "").toLowerCase().split(/[\s,]+/).filter(Boolean);
+  return tokens.some((token) => token === "nowrap" || token === "pre");
 }
 
 function indentCovers(value: string, hidden: Set<string>): boolean {
@@ -6329,8 +6331,8 @@ function sliverLength(value: string, hidden: Set<string>, limit: number): boolea
 function overflowClips(prop: string, value: string): "both" | "block" | "inline" | null {
   if (!/\b(?:hidden|clip)\b/i.test(value)) return null;
   if (prop === "overflow") return "both";
-  if (prop === "overflow-y") return "block";
-  if (prop === "overflow-x") return "inline";
+  if (prop === "overflow-y" || prop === "overflow-block") return "block";
+  if (prop === "overflow-x" || prop === "overflow-inline") return "inline";
   return null;
 }
 
@@ -6675,7 +6677,7 @@ function borderEats(parts: string[]): (part: string) => boolean {
     const piece = pieceProp(part);
     if (!piece) continue;
     if (piece.prop === "box-sizing" && /border-box/i.test(piece.val)) box = true;
-    if ((piece.prop === "overflow" || piece.prop === "overflow-x" || piece.prop === "overflow-y") && /\b(?:hidden|clip)\b/i.test(piece.val)) clip = true;
+    if (overflowClips(piece.prop, piece.val)) clip = true;
     if (piece.prop === "height" || piece.prop === "max-height" || piece.prop === "block-size" || piece.prop === "max-block-size") sized = true;
     if ((piece.prop === "border" || piece.prop === "border-width" || /^border(?:-[a-z]+)*-width$/.test(piece.prop)) && declaresViewport(piece.val)) wide = true;
   }
@@ -8340,23 +8342,41 @@ function collectSchemeLight(css: string): boolean {
   return hit;
 }
 
-/** A length on the open line, in pixels. The paragraph is 744px wide. 21vw is 268.8px, so page. is gone. 22vw is 281.6px and still leaves a scrap. 36% is 268px. 38% is 283px. min, max, clamp, and a mixed calc are that same length. A cqw uses the page container when its inline size is known. */
+/** A length on the open line, in pixels. The paragraph is 744px wide. 21vw is 268.8px, so page. is gone. 22vw is 281.6px and still leaves a scrap. 36% is 268px. 38% is 283px. min, max, clamp, abs, hypot, round, mod, and a mixed calc are that same length. A cqw or cqmin uses the page container when its inline size is known. sibling-index() on the open line is 1. */
 function writingSpanPx(token: string): number | null {
   const raw = token.replace(/!important/gi, "").trim();
   if (!raw) return null;
-  return spanExpr(raw.replace(/\s+/g, ""));
+  return withSib(activeSib ?? LINE_SIB, () => spanExpr(raw.replace(/\s+/g, "")));
 }
 
 function spanExpr(token: string): number | null {
   if (!token) return null;
-  const call = /^(min|max|clamp|calc|round)\((.*)\)$/i.exec(token);
+  const call = /^(abs|hypot|mod|rem|min|max|clamp|calc|round)\((.*)\)$/i.exec(token);
   if (!call) return spanAtom(token);
   const name = (call[1] ?? "").toLowerCase();
   const inner = call[2] ?? "";
   if (name === "calc") return spanSum(inner);
+  if (name === "abs") {
+    const n = spanExpr(inner);
+    return n == null ? null : Math.abs(n);
+  }
   if (name === "round") {
-    const first = splitArgs(inner)[0]?.replace(/\s+/g, "") ?? "";
-    return first ? spanExpr(first) : null;
+    let body = inner;
+    let strategy = "nearest";
+    const strat = /^(nearest|to-zero|down|up),/i.exec(body);
+    if (strat?.[1]) {
+      strategy = strat[1].toLowerCase();
+      body = body.slice(strat[0].length);
+    }
+    const args = splitArgs(body).map((part) => spanExpr(part.replace(/\s+/g, "")));
+    if (args.length < 1 || args[0] == null) return null;
+    if (args.length === 1 || args[1] == null) return args[0];
+    return cssRound(strategy, args[0], args[1]);
+  }
+  if (name === "mod" || name === "rem") {
+    const args = splitArgs(inner).map((part) => spanExpr(part.replace(/\s+/g, "")));
+    if (args.length !== 2 || args[0] == null || args[1] == null || args[1] === 0) return null;
+    return name === "mod" ? cssMod(args[0], args[1]) : cssRem(args[0], args[1]);
   }
   const parts = splitArgs(inner).map((part) => part.replace(/\s+/g, ""));
   const args = parts.map((part) => spanExpr(part));
@@ -8364,6 +8384,7 @@ function spanExpr(token: string): number | null {
   const nums = args.filter((n): n is number => n != null);
   if (name === "min") return Math.min(...nums);
   if (name === "max") return Math.max(...nums);
+  if (name === "hypot") return Math.hypot(...nums);
   if (nums.length < 3) return null;
   const lo = Math.min(nums[0] ?? 0, nums[2] ?? 0);
   const hi = Math.max(nums[0] ?? 0, nums[2] ?? 0);
@@ -8387,7 +8408,7 @@ function spanSum(token: string): number | null {
       const ch = token[i] ?? "";
       if (ch === "(") depth += 1;
       else if (ch === ")") depth -= 1;
-      else if (depth === 0 && (ch === "+" || ch === "-") && i > start) break;
+      else if (depth === 0 && (ch === "+" || (ch === "-" && !/[A-Za-z0-9_]/.test(token[i - 1] ?? ""))) && i > start) break;
       i += 1;
     }
     const n = spanExpr(token.slice(start, i));
@@ -8415,13 +8436,21 @@ function spanAtom(token: string): number | null {
   const units = Object.entries(parsed.u).filter(([, exp]) => exp);
   if (units.length !== 1 || units[0]?.[1] !== 1) return null;
   const unit = units[0]?.[0] ?? "";
-  if ((unit === "cqw" || unit === "cqi") && containerInlinePxOpen != null) return (parsed.n / 100) * containerInlinePxOpen;
+  if ((unit === "cqw" || unit === "cqi" || unit === "cqmin") && containerInlinePxOpen != null) {
+    const inline = containerInlinePxOpen;
+    const block = containerBlockPxOpen;
+    const basis = unit === "cqmin" && block != null ? Math.min(inline, block) : inline;
+    return (parsed.n / 100) * basis;
+  }
   if ((unit === "cqh" || unit === "cqb") && containerBlockPxOpen != null) return (parsed.n / 100) * containerBlockPxOpen;
-  return null;
+  if (unit === "%") return (parsed.n / 100) * WRITING_W;
+  if (/^(?:[dls])?v(?:w|i)$/.test(unit) || unit === "vmax") return parsed.n * 12.8;
+  if (/^(?:[dls])?v(?:h|b|min)$/.test(unit)) return parsed.n * 8;
+  return lengthDeskPx(`${parsed.n}${unit}`);
 }
 
-/** A nowrap line clipped to 36% or 270px loses page. 21vw is 268.8px, so it goes. 22vw still leaves a scrap. min(270px, 80vw), max(21vw, 100px), clamp(10px, 21vw, 400px), and calc(100% - 64%) are that same window. 38%, 45%, 18em, and 300px still show the sentence. The width is dropped. nowrap, the clip, and the colour stay. A width of 30% without nowrap stays. */
-function nowrapClipDrops(parts: string[]): (part: string) => boolean {
+/** A nowrap or pre line clipped to 36% or 270px loses page. 21vw is 268.8px, so it goes. 22vw still leaves a scrap. min(270px, 80vw), max(21vw, 100px), clamp(10px, 21vw, 400px), calc(100% - 64%), abs(-36%), hypot(36%, 0px), round(nearest, 36%, 1px), and calc(36% * sibling-index()) are that same window. A custom property of 21vw is too. 38%, 45%, 18em, 300px, and 22vw still show the sentence. The width is dropped. The wrap, the clip, and the colour stay. A width of 30% without nowrap stays. pre-wrap and pre-line still wrap, so they stay. */
+function nowrapClipDrops(parts: string[], hidden: Set<string>): (part: string) => boolean {
   if (!writingGlyph()) return () => false;
   if (!parts.some((part) => isNowrap(part))) return () => false;
   const clip = parts.some((part) => {
@@ -8436,7 +8465,7 @@ function nowrapClipDrops(parts: string[]): (part: string) => boolean {
     if (!piece || !INLINE_SLIVER.has(piece.prop)) return false;
     const tokens = splitTopWords(piece.val.replace(/!important/gi, "")).filter(Boolean);
     if (tokens.length !== 1) return false;
-    const px = writingSpanPx(plainMeasure(tokens[0] ?? ""));
+    const px = writingSpanPx(plainMeasure(fillVars(tokens[0] ?? "", hidden)));
     return px != null && px > 0 && px <= 270;
   };
 }
@@ -8469,20 +8498,20 @@ function gridTrackDrops(parts: string[]): (part: string) => boolean {
   };
 }
 
-/** nowrap plus letter-spacing of 1vw walks the line off this desk. 0.8vw still shows it. The same spacing without nowrap stays. The spacing is dropped. nowrap stays. */
-function nowrapLetterDrops(parts: string[]): (part: string) => boolean {
+/** nowrap or pre plus letter-spacing of 0.9vw walks page. off this desk. 0.85vw still leaves pag. 0.8vw still shows the word. The same spacing without nowrap stays. The spacing is dropped. The wrap stays. */
+function nowrapLetterDrops(parts: string[], hidden: Set<string>): (part: string) => boolean {
   if (!writingGlyph() || !parts.some((part) => isNowrap(part))) return () => false;
   return (part) => {
     const piece = pieceProp(part);
     if (!piece || piece.prop !== "letter-spacing") return false;
-    const token = piece.val.replace(/!important/gi, "").trim();
-    const px = lengthDeskPx(token) ?? viewportDeskPx(token);
-    return px != null && px >= 12.8 - 1e-6;
+    const token = fillVars(piece.val, hidden).replace(/!important/gi, "").trim();
+    const px = lengthDeskPx(token) ?? viewportDeskPx(token) ?? writingSpanPx(token);
+    return px != null && px >= 11.52 - 1e-6;
   };
 }
 
-/** nowrap plus word-spacing of 3.5vw walks page. off this desk. 3vw still leaves a scrap of page. 4vw does not. The spacing is dropped. nowrap stays. The same spacing without nowrap stays. */
-function nowrapWordDrops(parts: string[]): (part: string) => boolean {
+/** nowrap or pre plus word-spacing of 3.5vw walks page. off this desk. 3vw still leaves a scrap of page. 3.2vw still leaves pag. The spacing is dropped. The wrap stays. The same spacing without nowrap stays. */
+function nowrapWordDrops(parts: string[], hidden: Set<string>): (part: string) => boolean {
   if (!writingGlyph() || !parts.some((part) => isNowrap(part))) return () => false;
   const clip = parts.some((part) => {
     const piece = pieceProp(part);
@@ -8494,7 +8523,7 @@ function nowrapWordDrops(parts: string[]): (part: string) => boolean {
   return (part) => {
     const piece = pieceProp(part);
     if (!piece || piece.prop !== "word-spacing") return false;
-    const px = writingSpanPx(piece.val.replace(/!important/gi, "").trim());
+    const px = writingSpanPx(fillVars(piece.val.replace(/!important/gi, "").trim(), hidden));
     return px != null && px >= 44.8 - 1e-6;
   };
 }
@@ -8546,8 +8575,43 @@ function frameEndDrops(parts: string[]): (part: string) => boolean {
   };
 }
 
+/** A border-box line that does not wrap, and clips, loses page. when one inline border leaves 270px or less. 480px on the 744px line leaves 264px. 400px leaves 344px and the sentence stays. The border is dropped. The wrap, the clip, and the colour stay. */
+function nowrapBorderDrops(parts: string[]): (part: string) => boolean {
+  if (!writingGlyph()) return () => false;
+  if (!parts.some((part) => isNowrap(part))) return () => false;
+  const clip = parts.some((part) => {
+    const piece = pieceProp(part);
+    if (!piece) return false;
+    const which = overflowClips(piece.prop, piece.val);
+    return which === "both" || which === "inline";
+  });
+  if (!clip) return () => false;
+  const borderBox = parts.some((part) => {
+    const piece = pieceProp(part);
+    return Boolean(piece && piece.prop === "box-sizing" && /border-box/i.test(piece.val));
+  });
+  if (!borderBox) return () => false;
+  const full = parts.some((part) => {
+    const piece = pieceProp(part);
+    if (!piece || (piece.prop !== "width" && piece.prop !== "inline-size")) return false;
+    return /^(?:100%|auto)$/i.test(piece.val.replace(/!important/gi, "").trim());
+  });
+  if (!full) return () => false;
+  return (part) => {
+    const piece = pieceProp(part);
+    if (!piece) return false;
+    const single = /^(?:border-inline-start|border-left|border-inline-end|border-right)(?:-width)?$/.test(piece.prop);
+    const pair = piece.prop === "border-inline" || piece.prop === "border" || piece.prop === "border-width";
+    if (!single && !pair) return false;
+    const px = borderWidthPx(piece.val);
+    if (px == null || px <= 0) return false;
+    const eaten = pair ? px * 2 : px;
+    return WRITING_W - eaten <= 270;
+  };
+}
+
 function deskExtraDrops(parts: string[], hidden: Set<string>): (part: string) => boolean {
-  const drops = [columnSpreadDrops(parts), writingColumnDrops(parts), stackColumnDrops(parts), trackRowDrops(parts, hidden), containZeroDrops(parts), narrowClipDrops(parts, hidden), originFlingDrops(parts, hidden), blockClipDrops(parts, hidden), percentSizeDrops(parts), offsetPushDrops(parts, hidden), fixedPileDrops(parts), pushPairDrops(parts), rowGapDrops(parts), aspectSliverDrops(parts), maxHeightStarDrops(parts, hidden), maxHeightStackDrops(parts, hidden), shortBoxDrops(parts, hidden), floatShrinkDrops(parts, hidden), inkBackgroundDrops(parts), insetShadowDrops(parts), webkitBoxDrops(parts), paintShiftDrops(parts, hidden), writingPushDrops(parts, hidden), inlineSliverStackDrops(parts, hidden), rootInlineClipDrops(parts, hidden), leadBlockDrops(parts, hidden), paintContainDrops(parts, hidden), pageHeightClipDrops(parts, hidden), pageWidthDrops(parts, hidden), verticalClipDrops(parts, hidden), padClipDrops(parts), clipMarginDrops(parts), eatenLineDrops(parts), borderBlockEats(parts), relativeShiftDrops(parts), luminanceMaskDrops(parts), indentPercentDrops(parts), padNowrapDrops(parts), schemeInkDrops(parts), nowrapClipDrops(parts), nowrapLetterDrops(parts), nowrapWordDrops(parts), writingZeroInlineDrops(parts), frameNarrowDrops(parts), frameEndDrops(parts), gridTrackDrops(parts)];
+  const drops = [columnSpreadDrops(parts), writingColumnDrops(parts), stackColumnDrops(parts), trackRowDrops(parts, hidden), containZeroDrops(parts), narrowClipDrops(parts, hidden), originFlingDrops(parts, hidden), blockClipDrops(parts, hidden), percentSizeDrops(parts), offsetPushDrops(parts, hidden), fixedPileDrops(parts), pushPairDrops(parts), rowGapDrops(parts), aspectSliverDrops(parts), maxHeightStarDrops(parts, hidden), maxHeightStackDrops(parts, hidden), shortBoxDrops(parts, hidden), floatShrinkDrops(parts, hidden), inkBackgroundDrops(parts), insetShadowDrops(parts), webkitBoxDrops(parts), paintShiftDrops(parts, hidden), writingPushDrops(parts, hidden), inlineSliverStackDrops(parts, hidden), rootInlineClipDrops(parts, hidden), leadBlockDrops(parts, hidden), paintContainDrops(parts, hidden), pageHeightClipDrops(parts, hidden), pageWidthDrops(parts, hidden), verticalClipDrops(parts, hidden), padClipDrops(parts), clipMarginDrops(parts), eatenLineDrops(parts), borderBlockEats(parts), relativeShiftDrops(parts), luminanceMaskDrops(parts), indentPercentDrops(parts), padNowrapDrops(parts), schemeInkDrops(parts), nowrapClipDrops(parts, hidden), nowrapLetterDrops(parts, hidden), nowrapWordDrops(parts, hidden), nowrapBorderDrops(parts), writingZeroInlineDrops(parts), frameNarrowDrops(parts), frameEndDrops(parts), gridTrackDrops(parts)];
   return (part) => drops.some((drop) => drop(part));
 }
 
@@ -8563,7 +8627,7 @@ function columnLengthTiny(value: string): boolean {
 function columnDrops(parts: string[]): (part: string) => boolean {
   const clip = parts.some((part) => {
     const piece = pieceProp(part);
-    return Boolean(piece && (piece.prop === "overflow" || piece.prop === "overflow-x" || piece.prop === "overflow-y") && /\b(?:hidden|clip)\b/i.test(piece.val));
+    return overflowClips(piece.prop, piece.val) != null;
   });
   return (part) => {
     if (!clip) return false;
@@ -12485,7 +12549,7 @@ function scrubSplitPairs(css: string, hidden: Set<string>): string {
     for (const part of splitCssDeclarations(merged)) {
       const piece = pieceProp(part.trim());
       if (!piece || after.has(piece.prop)) continue;
-      if (piece.prop.startsWith("padding") || piece.prop === "overflow-clip-margin" || piece.prop === "left" || piece.prop === "right" || piece.prop === "inset-inline-start" || piece.prop === "inset-inline-end" || piece.prop === "inset-inline" || piece.prop === "top" || piece.prop === "bottom" || piece.prop === "inset-block-start" || piece.prop === "inset-block-end" || piece.prop === "inset" || piece.prop === "inset-block" || piece.prop === "mask-image" || piece.prop === "-webkit-mask-image" || piece.prop === "mask-size" || piece.prop === "-webkit-mask-size" || piece.prop === "mask-position" || piece.prop === "-webkit-mask-position" || piece.prop === "mask-position-y" || piece.prop === "-webkit-mask-position-y" || piece.prop === "transform" || piece.prop === "-webkit-transform" || piece.prop === "translate" || piece.prop === "height" || piece.prop === "block-size" || piece.prop === "max-height" || piece.prop === "max-block-size" || piece.prop === "overflow" || piece.prop === "overflow-x" || piece.prop === "overflow-y" || piece.prop === "letter-spacing" || piece.prop === "width" || piece.prop === "inline-size" || piece.prop === "max-width" || piece.prop === "max-inline-size") gone.add(piece.prop);
+      if (piece.prop.startsWith("padding") || piece.prop === "overflow-clip-margin" || piece.prop === "left" || piece.prop === "right" || piece.prop === "inset-inline-start" || piece.prop === "inset-inline-end" || piece.prop === "inset-inline" || piece.prop === "top" || piece.prop === "bottom" || piece.prop === "inset-block-start" || piece.prop === "inset-block-end" || piece.prop === "inset" || piece.prop === "inset-block" || piece.prop === "mask-image" || piece.prop === "-webkit-mask-image" || piece.prop === "mask-size" || piece.prop === "-webkit-mask-size" || piece.prop === "mask-position" || piece.prop === "-webkit-mask-position" || piece.prop === "mask-position-y" || piece.prop === "-webkit-mask-position-y" || piece.prop === "transform" || piece.prop === "-webkit-transform" || piece.prop === "translate" || piece.prop === "height" || piece.prop === "block-size" || piece.prop === "max-height" || piece.prop === "max-block-size" || piece.prop === "overflow" || piece.prop === "overflow-x" || piece.prop === "overflow-y" || piece.prop === "overflow-inline" || piece.prop === "overflow-block" || piece.prop === "letter-spacing" || piece.prop === "word-spacing" || piece.prop === "border-inline-start" || piece.prop === "border-inline-end" || piece.prop === "border-left" || piece.prop === "border-right" || piece.prop === "border-inline" || piece.prop === "width" || piece.prop === "inline-size" || piece.prop === "max-width" || piece.prop === "max-inline-size") gone.add(piece.prop);
     }
     if (!gone.size) continue;
     for (const n of idxs) {
