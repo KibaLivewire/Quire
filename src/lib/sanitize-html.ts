@@ -8894,7 +8894,7 @@ function nearInt(q: number): boolean {
   return Number.isFinite(q) && Math.abs(q) < 1e12 && Math.abs(q - Math.round(q)) < 1e-9;
 }
 
-/** Exact sine and cosine, including half angles whose sine or cosine is 0, 1/2, or 1. tan(45deg) is 1. An angle that is not one of those stays. */
+/** Exact sine and cosine, including half angles whose sine or cosine is 0, 1/2, or 1. tan(45deg) is 1. pi/6, pi/4, and pi/3 are those same angles. An angle that is not one of those stays. */
 function angleSinCos(arg: MathQty): { sin: number; cos: number } | null {
   const keys = Object.keys(arg.u);
   if (keys.length > 1) return null;
@@ -8920,64 +8920,104 @@ function angleSinCos(arg: MathQty): { sin: number; cos: number } | null {
       const positive = ((half % 4) + 4) % 4;
       return { sin: positive === 1 ? 1 : -1, cos: 0 };
     }
-    return null;
+    return sinCosFromDegrees(n * 180, 1e-9);
   }
   if (unit === "deg" || unit === "turn" || unit === "grad") {
     const deg = unit === "deg" ? n : unit === "turn" ? n * 360 : n * 0.9;
-    const norm = ((deg % 360) + 360) % 360;
-    const rounded = Math.round(norm);
-    if (Math.abs(norm - rounded) > 1e-6 && Math.abs(norm - 360) > 1e-6) return null;
-    const key = ((rounded % 360) + 360) % 360;
-    const s = Math.sqrt(3) / 2;
-    const h = Math.SQRT1_2;
-    const table: Record<number, { sin: number; cos: number }> = {
-      0: { sin: 0, cos: 1 },
-      30: { sin: 0.5, cos: s },
-      45: { sin: h, cos: h },
-      60: { sin: s, cos: 0.5 },
-      90: { sin: 1, cos: 0 },
-      120: { sin: s, cos: -0.5 },
-      135: { sin: h, cos: -h },
-      150: { sin: 0.5, cos: -s },
-      180: { sin: 0, cos: -1 },
-      210: { sin: -0.5, cos: -s },
-      225: { sin: -h, cos: -h },
-      240: { sin: -s, cos: -0.5 },
-      270: { sin: -1, cos: 0 },
-      300: { sin: -s, cos: 0.5 },
-      315: { sin: -h, cos: h },
-      330: { sin: -0.5, cos: s },
-    };
-    return table[key] ?? null;
+    return sinCosFromDegrees(deg, 1e-6);
   }
   return null;
 }
 
-function inverseAngle(name: string, args: MathQty[]): number | null {
-  if (!args.length || args.some((arg) => Object.keys(arg.u).length || !Number.isFinite(arg.n))) return null;
+const EXACT_SIN_COS: Record<number, { sin: number; cos: number }> = {
+  0: { sin: 0, cos: 1 },
+  30: { sin: 0.5, cos: Math.sqrt(3) / 2 },
+  45: { sin: Math.SQRT1_2, cos: Math.SQRT1_2 },
+  60: { sin: Math.sqrt(3) / 2, cos: 0.5 },
+  90: { sin: 1, cos: 0 },
+  120: { sin: Math.sqrt(3) / 2, cos: -0.5 },
+  135: { sin: Math.SQRT1_2, cos: -Math.SQRT1_2 },
+  150: { sin: 0.5, cos: -(Math.sqrt(3) / 2) },
+  180: { sin: 0, cos: -1 },
+  210: { sin: -0.5, cos: -(Math.sqrt(3) / 2) },
+  225: { sin: -Math.SQRT1_2, cos: -Math.SQRT1_2 },
+  240: { sin: -(Math.sqrt(3) / 2), cos: -0.5 },
+  270: { sin: -1, cos: 0 },
+  300: { sin: -(Math.sqrt(3) / 2), cos: 0.5 },
+  315: { sin: -Math.SQRT1_2, cos: Math.SQRT1_2 },
+  330: { sin: -0.5, cos: Math.sqrt(3) / 2 },
+};
+
+function sinCosFromDegrees(deg: number, slack: number): { sin: number; cos: number } | null {
+  if (!Number.isFinite(deg)) return null;
+  const norm = ((deg % 360) + 360) % 360;
+  const rounded = Math.round(norm);
+  if (Math.abs(norm - rounded) > slack && Math.abs(norm - 360) > slack) return null;
+  const key = ((rounded % 360) + 360) % 360;
+  return EXACT_SIN_COS[key] ?? null;
+}
+
+/** An angle that is not an exact half-turn. The browser still resolves it, so a short window does too. */
+function numericSinCos(arg: MathQty): { sin: number; cos: number } | null {
+  const keys = Object.keys(arg.u).filter((key) => arg.u[key]);
+  if (keys.length > 1) return null;
+  const unit = keys[0] || "";
+  let rad = arg.n;
+  if (unit === "deg") rad = (arg.n * Math.PI) / 180;
+  else if (unit === "turn") rad = arg.n * Math.PI * 2;
+  else if (unit === "grad") rad = (arg.n * Math.PI) / 200;
+  else if (unit === "pi") rad = arg.n * Math.PI;
+  else if (unit !== "" && unit !== "rad") return null;
+  if (!Number.isFinite(rad)) return null;
+  return { sin: Math.sin(rad), cos: Math.cos(rad) };
+}
+
+/** asin(0.5) is 30deg. acos(0.5) is 60deg. atan(1) and atan2 of a matching pair are 45deg. Any other inverse is that angle in radians. */
+function inverseAngle(name: string, args: MathQty[]): { n: number; unit: "" | "rad" | "deg" } | null {
+  if (!args.length || args.some((arg) => !Number.isFinite(arg.n))) return null;
+  if (name !== "atan2" && args.some((arg) => Object.keys(arg.u).length)) return null;
   if (name === "asin" && args.length === 1) {
     const x = args[0]?.n ?? Number.NaN;
-    if (x === 0) return 0;
-    if (x === 1) return Math.PI / 2;
-    if (x === -1) return -Math.PI / 2;
+    if (x === 0) return { n: 0, unit: "" };
+    if (x === 0.5) return { n: 30, unit: "deg" };
+    if (x === -0.5) return { n: -30, unit: "deg" };
+    if (x === 1) return { n: Math.PI / 2, unit: "rad" };
+    if (x === -1) return { n: -Math.PI / 2, unit: "rad" };
+    if (Math.abs(x) < 1) return { n: Math.asin(x), unit: "rad" };
     return null;
   }
   if (name === "acos" && args.length === 1) {
     const x = args[0]?.n ?? Number.NaN;
-    if (x === 1) return 0;
-    if (x === 0) return Math.PI / 2;
-    if (x === -1) return Math.PI;
+    if (x === 1) return { n: 0, unit: "" };
+    if (x === 0.5) return { n: 60, unit: "deg" };
+    if (x === -0.5) return { n: 120, unit: "deg" };
+    if (x === 0) return { n: Math.PI / 2, unit: "rad" };
+    if (x === -1) return { n: Math.PI, unit: "rad" };
+    if (x > -1 && x < 1) return { n: Math.acos(x), unit: "rad" };
     return null;
   }
-  if (name === "atan" && args.length === 1) return args[0]?.n === 0 ? 0 : null;
+  if (name === "atan" && args.length === 1) {
+    const x = args[0]?.n ?? Number.NaN;
+    if (x === 0) return { n: 0, unit: "" };
+    if (x === 1) return { n: 45, unit: "deg" };
+    if (x === -1) return { n: -45, unit: "deg" };
+    return { n: Math.atan(x), unit: "rad" };
+  }
   if (name === "atan2" && args.length === 2) {
-    const y = args[0]?.n ?? Number.NaN;
-    const x = args[1]?.n ?? Number.NaN;
-    if (y === 0 && x > 0) return 0;
-    if (y === 0 && x < 0) return Math.PI;
-    if (x === 0 && y > 0) return Math.PI / 2;
-    if (x === 0 && y < 0) return -Math.PI / 2;
-    return null;
+    const yArg = args[0];
+    const xArg = args[1];
+    if (!yArg || !xArg || !unitsEqual(yArg.u, xArg.u)) return null;
+    const y = yArg.n;
+    const x = xArg.n;
+    if (y === 0 && x > 0) return { n: 0, unit: "" };
+    if (y === 0 && x < 0) return { n: Math.PI, unit: "rad" };
+    if (x === 0 && y > 0) return { n: Math.PI / 2, unit: "rad" };
+    if (x === 0 && y < 0) return { n: -Math.PI / 2, unit: "rad" };
+    if (y === x && x > 0) return { n: 45, unit: "deg" };
+    if (y === -x && x > 0) return { n: -45, unit: "deg" };
+    if (y === -x && x < 0) return { n: 135, unit: "deg" };
+    if (y === x && x < 0) return { n: -135, unit: "deg" };
+    return { n: Math.atan2(y, x), unit: "rad" };
   }
   return null;
 }
@@ -9095,7 +9135,7 @@ function parseMathCall(s: string, i: number): MathQty | null {
       return { n, u: a.u, i: cursor };
     } else if (name === "sin" || name === "cos" || name === "tan") {
       if (args.length !== 1 || !args[0]) return null;
-      const sc = angleSinCos(args[0]);
+      const sc = angleSinCos(args[0]) ?? numericSinCos(args[0]);
       if (!sc) return null;
       if (name === "tan") {
         if (sc.cos === 0) return { n: Number.NaN, u: blankUnits(), i: cursor };
@@ -9109,7 +9149,7 @@ function parseMathCall(s: string, i: number): MathQty | null {
     } else if (name === "asin" || name === "acos" || name === "atan" || name === "atan2") {
       const ang = inverseAngle(name, args);
       if (ang == null) return null;
-      return { n: ang, u: ang === 0 ? blankUnits() : { rad: 1 }, i: cursor };
+      return { n: ang.n, u: ang.unit ? { [ang.unit]: 1 } : blankUnits(), i: cursor };
     } else if (name === "progress") {
       if (args.length !== 3) return null;
       const value = args[0];

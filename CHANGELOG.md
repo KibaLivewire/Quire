@@ -1,3 +1,20 @@
+# Quire 1.9.102 — The first screen still has the writing
+
+Released 2 December 2026.
+
+1.9.101 still let an inverse, or a slice of pi, stand in for an angle it already drops. sin(asin(0.5)) is 1/2. cos(acos(0.5)) is 1/2. tan(atan(1)) and tan(atan2(1, 1)) are 1. sin(pi / 6) and cos(pi / 3) are 1/2. tan(pi / 4) is 1. A nowrap line of calc(540px * sin(asin(0.5))) or calc(270px * tan(pi / 4)) lost page. So did the same factor on a 21vw window, a shift of -7vw, one clipped grid track of 36%, and scaleY(cos(acos(0.5))), which is the same ghost as scaleY(0.5). tan(20deg) was left unread and, on this desk, leaves only The fox keeps. Scored again on the same desk. A rule that still shows the writing stays. 300px and 22vw still leave a scrap of page. sin(pi / 5) still shows page. tan(50deg) stays. -6.25vw still leaves a letter of fox. scaleY(0.55) stays. A class hook stays. Colour stays.
+
+- **An inverse can no longer hide 270px.** `calc(540px * sin(asin(0.5)))`, `calc(540px * cos(acos(0.5)))`, `calc(270px * tan(atan(1)))`, and `calc(270px * tan(atan2(1, 1)))` are dropped on a clipped line that does not wrap. `atan2(2px, 2px)` is the same angle. `calc(300px * tan(atan(1)))` and `calc(22vw * tan(atan(1)))` still show the sentence. A class hook stays. Colour stays.
+- **A slice of pi can no longer hide that window.** `sin(pi / 6)`, `cos(pi / 3)`, and `tan(pi / 4)` are the same factors as `sin(30deg)`, `cos(60deg)`, and `tan(45deg)`. `sin(pi / 5)` still shows page. A class hook stays.
+- **Any other angle is read, and the same desk threshold decides.** `calc(270px * tan(20deg))` is 98px, so page. is gone and the width is dropped. `calc(270px * tan(50deg))` still shows the sentence. Colour stays.
+- **The same factor can no longer move or ghost the line.** `translate: calc(-7vw * tan(atan(1)))` is dropped. `-6.25vw` still leaves a letter of fox. `scaleY(cos(acos(0.5)))` is dropped. `scaleY(0.55)` stays. A class hook stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.101 — The first screen still has the writing
 
 Released 1 December 2026.
