@@ -2364,14 +2364,8 @@ function ifConditionState(cond: string, defined?: Map<string, string>): Cond {
   return "maybe";
 }
 
-function ifCanHide(value: string, hidden: Set<string>, pred: (v: string) => boolean, seen?: Set<string>): boolean {
-  const trimmed = value.trim();
-  const calls = namedFunctionCalls(trimmed, ["if"]);
-  if (calls.length !== 1) return false;
-  const call = calls[0];
-  if (!call) return false;
-  if (trimmed.replace(/\s+/g, "").toLowerCase() !== `if(${call.inner})`.replace(/\s+/g, "").toLowerCase()) return false;
-  const parts = splitTopSemi(call.inner)
+function ifBranchList(inner: string): { cond: string; value: string }[] {
+  return splitTopSemi(inner)
     .map((part) => {
       let depth = 0;
       let quote = "";
@@ -2397,6 +2391,77 @@ function ifCanHide(value: string, hidden: Set<string>, pred: (v: string) => bool
       return null;
     })
     .filter((part): part is { cond: string; value: string } => Boolean(part?.value));
+}
+
+/** if(media(min-width: 0px): 21vw; else: 100%) is 21vw. An open test is not replaced. A style() test needs the custom properties, so it stays an if() until those are known. */
+function definiteIfValue(value: string, hidden: Set<string>): string | null {
+  const trimmed = value.trim();
+  const calls = namedFunctionCalls(trimmed, ["if"]);
+  if (calls.length !== 1 || !calls[0]) return null;
+  const call = calls[0];
+  if (trimmed.replace(/\s+/g, "").toLowerCase() !== `if(${call.inner})`.replace(/\s+/g, "").toLowerCase()) return null;
+  const parts = ifBranchList(call.inner);
+  if (!parts.length) return null;
+  const defined = (hidden as HideVars).defined ?? activeDefined;
+  for (const part of parts) {
+    if (!defined && /style\s*\(/i.test(part.cond)) return null;
+    const state = ifConditionState(part.cond, defined);
+    if (state === "yes") return part.value;
+    if (state === "no" || state === "dead") continue;
+    return null;
+  }
+  return null;
+}
+
+function unwrapTakenIf(value: string, hidden: Set<string>): string {
+  let out = "";
+  let i = 0;
+  let quote = "";
+  while (i < value.length) {
+    const ch = value[i] ?? "";
+    const next = value[i + 1] ?? "";
+    if (quote) {
+      out += ch;
+      if (ch === "\\" && next) {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = "";
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+      i += 1;
+      continue;
+    }
+    if ((ch === "i" || ch === "I") && value.slice(i, i + 3).toLowerCase() === "if(" && (i === 0 || !/[A-Za-z0-9_-]/.test(value[i - 1] ?? ""))) {
+      const end = matchingParen(value, i + 2);
+      if (end > i) {
+        const taken = definiteIfValue(value.slice(i, end + 1), hidden);
+        if (taken != null) {
+          out += unwrapTakenIf(taken, hidden);
+          i = end + 1;
+          continue;
+        }
+      }
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function ifCanHide(value: string, hidden: Set<string>, pred: (v: string) => boolean, seen?: Set<string>): boolean {
+  const trimmed = value.trim();
+  const calls = namedFunctionCalls(trimmed, ["if"]);
+  if (calls.length !== 1) return false;
+  const call = calls[0];
+  if (!call) return false;
+  if (trimmed.replace(/\s+/g, "").toLowerCase() !== `if(${call.inner})`.replace(/\s+/g, "").toLowerCase()) return false;
+  const parts = ifBranchList(call.inner);
   if (!parts.length) return false;
   const defined = (hidden as HideVars).defined;
   for (const part of parts) {
@@ -2944,7 +3009,7 @@ function writingAxisPx(token: string, axis: "x" | "y"): number | null {
   const pct = percentOf(t);
   if (pct != null) return pct * (axis === "x" ? WRITING_W : WRITING_H);
   if (lengthUnit(t) === "em") return writingFacePx(t);
-  return lengthDeskPx(t);
+  return lengthDeskPx(t) ?? viewportDeskPx(t);
 }
 
 /** Absolute points for a shape() that is only lines. A curve is not this. `by` is a step from the previous point. */
@@ -3504,11 +3569,12 @@ function lengthUnit(token: string): string | null {
   return units[0]?.[0] ?? null;
 }
 
-/** em and rem use the desk's 16px root. A 1000px indent is the same bar as a pixel indent. */
+/** em and rem use the desk's 16px root. A 1000px indent is the same bar as a pixel indent. A taken if() is the length it picks. */
 function lengthDeskPx(token: string): number | null {
-  const px = lengthPx(token);
+  const raw = unwrapTakenIf(token, new Set());
+  const px = lengthPx(raw);
   if (px != null) return px;
-  const compact = token.replace(/!important/gi, "").replace(/\s+/g, "");
+  const compact = raw.replace(/!important/gi, "").replace(/\s+/g, "");
   const parsed = parseMathSum(compact, 0);
   if (!parsed || parsed.i !== compact.length || !Number.isFinite(parsed.n)) return null;
   const units = Object.entries(parsed.u).filter(([, exp]) => exp);
@@ -3522,16 +3588,16 @@ function lengthDeskPx(token: string): number | null {
   return null;
 }
 
-/** The scored desk is 1280 wide and 800 tall. Inline viewport units use the width. Block units use the height. */
+/** The scored desk is 1280 wide and 800 tall. Inline viewport units use the width. Block units use the height. dvmax, svmax, and lvmax are the same desk length as vmax. A taken if() is the length it picks. */
 function viewportDeskPx(token: string): number | null {
-  const compact = token.replace(/!important/gi, "").replace(/\s+/g, "");
+  const compact = unwrapTakenIf(token, new Set()).replace(/!important/gi, "").replace(/\s+/g, "");
   if (!compact) return null;
   const parsed = parseMathSum(compact, 0);
   if (!parsed || parsed.i !== compact.length || !Number.isFinite(parsed.n)) return null;
   const units = Object.entries(parsed.u).filter(([, exp]) => exp);
   if (units.length !== 1 || units[0]?.[1] !== 1) return null;
   const unit = units[0]?.[0] ?? "";
-  if (/^(?:[dls])?v(?:w|i)$/.test(unit) || unit === "vmax") return parsed.n * 12.8;
+  if (/^(?:[dls])?v(?:w|i|max)$/.test(unit)) return parsed.n * 12.8;
   if (/^(?:[dls])?v(?:h|b|min)$/.test(unit)) return parsed.n * 8;
   return null;
 }
@@ -5633,6 +5699,8 @@ let containerBlockPxOpen: number | null = null;
 let schemeLightOpen = false;
 /** True when this rule is the editor class. That class sets the ink. The sheet class does not. */
 let activeSchemeTarget = false;
+/** Custom properties for the sheet being scrubbed. A taken if(style()) uses this when the length reader was not handed the set. */
+let activeDefined: Map<string, string> | undefined;
 /** True when the add-on itself positions a box. A percent band then belongs to that box. Otherwise it belongs to the sheet. */
 let bandPositioned = false;
 
@@ -8344,9 +8412,9 @@ function collectSchemeLight(css: string): boolean {
   return hit;
 }
 
-/** A length on the open line, in pixels. The paragraph is 744px wide. 21vw is 268.8px, so page. is gone. 22vw is 281.6px and still leaves a scrap. 36% is 268px. 38% is 283px. min, max, clamp, abs, hypot, round, mod, and a mixed calc are that same length. A cqw or cqmin uses the page container when its inline size is known. sibling-index() on the open line is 1. */
+/** A length on the open line, in pixels. The paragraph is 744px wide. 21vw is 268.8px, so page. is gone. 22vw is 281.6px and still leaves a scrap. 36% is 268px. 38% is 283px. min, max, clamp, abs, hypot, round, mod, and a mixed calc are that same length. A cqw or cqmin uses the page container when its inline size is known. sibling-index() on the open line is 1. dvmax is the same desk length as vmax. A taken if() is the length it picks. */
 function writingSpanPx(token: string): number | null {
-  const raw = token.replace(/!important/gi, "").trim();
+  const raw = unwrapTakenIf(token, new Set()).replace(/!important/gi, "").trim();
   if (!raw) return null;
   return withSib(activeSib ?? LINE_SIB, () => spanExpr(raw.replace(/\s+/g, "")));
 }
@@ -8446,7 +8514,7 @@ function spanAtom(token: string): number | null {
   }
   if ((unit === "cqh" || unit === "cqb") && containerBlockPxOpen != null) return (parsed.n / 100) * containerBlockPxOpen;
   if (unit === "%") return (parsed.n / 100) * WRITING_W;
-  if (/^(?:[dls])?v(?:w|i)$/.test(unit) || unit === "vmax") return parsed.n * 12.8;
+  if (/^(?:[dls])?v(?:w|i|max)$/.test(unit)) return parsed.n * 12.8;
   if (/^(?:[dls])?v(?:h|b|min)$/.test(unit)) return parsed.n * 8;
   return lengthDeskPx(`${parsed.n}${unit}`);
 }
@@ -8672,7 +8740,7 @@ function borderWidthPx(value: string): number | null {
   let widest = 0;
   let saw = false;
   for (const token of splitTopWords(value.replace(/!important/gi, ""))) {
-    const px = lengthDeskPx(token);
+    const px = lengthDeskPx(token) ?? viewportDeskPx(token);
     if (px == null || px < 0) continue;
     saw = true;
     widest = Math.max(widest, px);
@@ -12779,7 +12847,13 @@ export function sanitizePluginCss(css: string): string {
   containerInlineOpen = Boolean(hidden.containerInline);
   containerInlinePxOpen = hidden.containerInlinePx ?? null;
   containerBlockPxOpen = hidden.containerBlockPx ?? null;
-  return scrubEditorFace(scrubSplitPairs(scrubDeskHide(scrubTinyFaces(cleaned, hidden), hidden), hidden), hidden);
+  const prevDefined = activeDefined;
+  activeDefined = hidden.defined;
+  try {
+    return scrubEditorFace(scrubSplitPairs(scrubDeskHide(scrubTinyFaces(cleaned, hidden), hidden), hidden), hidden);
+  } finally {
+    activeDefined = prevDefined;
+  }
 }
 
 function scrubTinyFaceBody(body: string, hidden: Set<string>): string {

@@ -1,3 +1,22 @@
+# Quire 1.9.103 — The first screen still has the writing
+
+Released 3 December 2026.
+
+1.9.102 still let a viewport-max unit other than vmax stand in for a length it already drops. On this desk 21dvmax, 21svmax, and 21lvmax are 268.8px, the same clip as 21vw. A nowrap or pre line of that width lost page. So did letter-spacing of 0.9dvmax, word-spacing of 3.5dvmax on a clipped line, translate of -7dvmax, an absolute left of -7dvmax, an absolute top of -4.5dvmax, an ellipse of 21dvmax, xywh and rect of 21dvmax, a no-repeat mask of 21dvmax, a pad of 36dvmax, and an inline border of 37.5vw or 37.5dvmax, which is the same 480px as the border already dropped. if(media(min-width: 0px): 21vw) and if(style(--a: 1): 21vw), and a custom property of 21dvmax, put that width back. Scored again on the same desk. A rule that still shows the writing stays. 22dvmax still leaves a scrap of page. 0.85dvmax of letter-spacing stays. 3dvmax of word-spacing stays. -6.25dvmax still leaves a letter of fox. An absolute top of -2.5dvmax stays. An ellipse of 23.5dvmax stays. xywh and rect of 22dvmax stay. A mask of 23dvmax stays. A pad of 35dvmax stays. A border of 31.25dvmax stays. 36cqmax stays. A grid track of 21dvmax still wraps. A class hook stays. Colour stays.
+
+- **A viewport-max unit can no longer hide 21vw.** `21dvmax`, `21svmax`, and `21lvmax` are dropped on a clipped line that does not wrap, including `white-space: pre` and `text-wrap: nowrap`. `min(21dvmax, 400px)` and `calc(42dvmax * sin(30deg))` are that same window. `22dvmax` still shows the sentence. A width without a clip stays. A class hook stays. Colour stays.
+- **The same unit can no longer move the line.** `translate: -7dvmax` is dropped. `-6.25dvmax` still leaves a letter of fox. An absolute `left: -7dvmax` is dropped. `-6.25dvmax` stays. An absolute `top: -4.5dvmax` is dropped. `-2.5dvmax` still shows the sentence. A relative shift stays. A class hook stays.
+- **A short window written in that unit is dropped.** `ellipse(21dvmax 50% at 0 50%)`, `xywh(0 0 21dvmax 100%)`, and `rect(auto 21dvmax auto 0)` are dropped. `23.5dvmax` and `22dvmax` still leave a scrap of page. A no-repeat mask of `21dvmax` is dropped. `23dvmax` stays. nowrap letter-spacing of `0.9dvmax` is dropped. `0.85dvmax` stays. Word-spacing of `3.5dvmax` is dropped when the line does not wrap and the box clips. `3dvmax` stays. A pad of `36dvmax` is dropped. `35dvmax` stays. A class hook stays.
+- **A taken if() can no longer put that length back.** `if(media(min-width: 0px): 21vw)` and `if(style(--a: 1): 21vw)` are dropped when that branch is the one the desk takes. `if(media(max-width: 0px): 21vw; else: 22vw)` still shows the sentence. An open test stays. A class hook stays. Colour stays.
+- **A custom property of 21dvmax can no longer sneak the width back.** `width: var(--w)` with `--w: 21dvmax` is dropped. `22dvmax` stays. A class hook stays.
+- **A 37.5vw inline border can no longer eat the line.** `border-inline-start: 37.5vw` and `37.5dvmax` are the same 480px already dropped, on a border-box line that does not wrap and clips. `31.25dvmax` still shows the sentence. The wrap and the clip stay. A class hook stays. Colour stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.102 — The first screen still has the writing
 
 Released 2 December 2026.
