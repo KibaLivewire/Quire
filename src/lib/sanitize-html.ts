@@ -2998,9 +2998,12 @@ function polygonPercentArea(inner: string): number | null {
   return Math.abs(area) / 2;
 }
 
-/** The open line is 327px on a 744px paragraph. A window from the left through 270px takes page. off. 300px still leaves a scrap. 38% is 283px, so it stays. 36% is 268px, so it goes. */
+/** The open line is 327px on a 744px paragraph. A window from the left through 270px takes page. off. Half a pixel past that is still that window. 300px still leaves a scrap. 38% is 283px, so it stays. 36% is 268px, so it goes. */
 const WRITING_W = 744;
 const WRITING_H = 31;
+/** 270px takes page. off. 270.5px is the same window. 22vw is 281.6px and still leaves a scrap. The open line itself is 327px. */
+const LINE_WINDOW = 270.5;
+const OPEN_LINE = 327;
 
 function writingAxisPx(token: string, axis: "x" | "y"): number | null {
   const t = token.replace(/!important/gi, "").trim();
@@ -3169,7 +3172,7 @@ function roundMissesWriting(inner: string, ellipse: boolean): boolean {
   const start = cx - dx;
   const end = cx + dx;
   if (start > 22) return true;
-  return end <= 270 && start <= 8;
+  return end <= LINE_WINDOW && start <= 8;
 }
 function polygonLeftCut(inner: string): boolean {
   if (!writingGlyph() && !activeInk) return false;
@@ -3229,7 +3232,7 @@ function clipHides(value: string, hidden: Set<string>, seen?: Set<string>): bool
           writingGlyph() &&
             xAtStart &&
             heightCovers &&
-            widthSpan != null && widthSpan > 0 && widthSpan <= 270,
+            widthSpan != null && widthSpan > 0 && widthSpan <= LINE_WINDOW,
         );
         return zero || (windowSliver(width) && windowSliver(height)) || thinStrip(width) || thinStrip(height) || deep || starWindow || yOff || narrow || sheet || writingBand || writingBottom || writingLeft || writingNarrow || rootXywhMisses(parts);
       }
@@ -3380,7 +3383,7 @@ function rectHides(inner: string, hidden?: Set<string>): boolean {
   const widthPct = right.unit === "%" && (left.unit === "%" || left.n === 0) ? (right.n - leftPct) / 100 : null;
   const widthPx = (right.unit === "px" || right.unit === "") && (left.unit === "px" || left.unit === "" || (left.unit === "%" && left.n === 0)) ? right.n - (left.unit === "%" ? 0 : left.n) : null;
   if (widthPct != null && widthPct > 0 && widthPct <= 0.36) return true;
-  return widthPx != null && widthPx > 0 && widthPx <= 270;
+  return widthPx != null && widthPx > 0 && widthPx <= LINE_WINDOW;
 }
 
 /** rect(auto 21vw auto 0) and rect(auto 2.8in auto 0) stop at the same 270px window. 300px and 22vw still leave a scrap of page. */
@@ -3394,7 +3397,7 @@ function rectSpanHides(parts: string[]): boolean {
   if (left < -1 || left > 8) return false;
   if (bottom - top < 14) return false;
   const width = right - left;
-  return width > 0 && width <= 270;
+  return width > 0 && width <= LINE_WINDOW;
 }
 
 /** inset(0 calc(100% - 270px) 0 0) leaves a 270px window. A 300px window still shows the sentence. 62% from the right still drops. 61% stays. */
@@ -3532,7 +3535,7 @@ function glyphSpanMisses(pts: [number, number][]): boolean {
     const span = glyphSpanAt(pts, y);
     if (!span) continue;
     if (span.start > 22) return true;
-    if (span.end <= 270 && span.start <= 8) return true;
+    if (span.end <= LINE_WINDOW && span.start <= 8) return true;
   }
   return false;
 }
@@ -8536,7 +8539,7 @@ function nowrapClipDrops(parts: string[], hidden: Set<string>): (part: string) =
     const tokens = splitTopWords(piece.val.replace(/!important/gi, "")).filter(Boolean);
     if (tokens.length !== 1) return false;
     const px = writingSpanPx(plainMeasure(fillVars(tokens[0] ?? "", hidden)));
-    return px != null && px > 0 && px <= 270;
+    return px != null && px > 0 && px <= LINE_WINDOW;
   };
 }
 
@@ -8564,7 +8567,7 @@ function gridTrackDrops(parts: string[]): (part: string) => boolean {
     const pct = spanPercent(token);
     if (pct != null && pct > 0 && pct <= 0.36) return true;
     const px = lengthDeskPx(token);
-    return px != null && px > 0 && px <= 270;
+    return px != null && px > 0 && px <= LINE_WINDOW;
   };
 }
 
@@ -8676,7 +8679,7 @@ function nowrapBorderDrops(parts: string[]): (part: string) => boolean {
     const px = borderWidthPx(piece.val);
     if (px == null || px <= 0) return false;
     const eaten = pair ? px * 2 : px;
-    return WRITING_W - eaten <= 270;
+    return WRITING_W - eaten <= LINE_WINDOW;
   };
 }
 
@@ -8837,6 +8840,125 @@ function unitsEqual(a: Record<string, number>, b: Record<string, number>): boole
   return true;
 }
 
+const ABS_LENGTH_PX: Record<string, number> = {
+  px: 1,
+  pt: 96 / 72,
+  pc: 16,
+  in: 96,
+  cm: 96 / 2.54,
+  mm: 96 / 25.4,
+  q: 96 / 101.6,
+};
+
+function pureUnit(qty: MathQty): { unit: string; exp: number } | null {
+  const entries = Object.entries(qty.u).filter(([, exp]) => exp);
+  if (entries.length !== 1) return null;
+  const unit = entries[0]?.[0];
+  const exp = entries[0]?.[1];
+  if (!unit || exp == null) return null;
+  return { unit, exp };
+}
+
+/** px, in, cm, and the other absolute lengths are one length. Viewport units stay put until a sum needs them. */
+function absLengthPx(qty: MathQty): number | null {
+  const one = pureUnit(qty);
+  if (!one || one.exp !== 1) return null;
+  const factor = ABS_LENGTH_PX[one.unit];
+  if (!factor) return null;
+  return qty.n * factor;
+}
+
+function angleRad(qty: MathQty): number | null {
+  const one = pureUnit(qty);
+  if (!one || one.exp !== 1) return null;
+  if (one.unit === "rad") return qty.n;
+  if (one.unit === "deg") return (qty.n * Math.PI) / 180;
+  if (one.unit === "turn") return qty.n * Math.PI * 2;
+  if (one.unit === "grad") return (qty.n * Math.PI) / 200;
+  return null;
+}
+
+/** A length the desk can score, once two different units have to be added. A lone 21vw stays 21vw. */
+function deskLengthPx(qty: MathQty): number | null {
+  const abs = absLengthPx(qty);
+  if (abs != null) return abs;
+  const one = pureUnit(qty);
+  if (!one || one.exp !== 1) return null;
+  if (/^(?:[dls])?v(?:w|i|max)$/.test(one.unit)) return qty.n * 12.8;
+  if (/^(?:[dls])?v(?:h|b|min)$/.test(one.unit)) return qty.n * 8;
+  return null;
+}
+
+function asPx(qty: MathQty): MathQty | null {
+  const px = absLengthPx(qty);
+  if (px == null) return null;
+  return { n: px, u: { px: 1 }, i: qty.i };
+}
+
+function asRad(qty: MathQty): MathQty | null {
+  const rad = angleRad(qty);
+  if (rad == null) return null;
+  return { n: rad, u: { rad: 1 }, i: qty.i };
+}
+
+/** min, hypot, and atan2 of 1in and 2.54cm are the same as those of 96px and 96px. A percent stays a percent. A unitless zero can join either. */
+function alignCompatible(args: MathQty[]): MathQty[] | null {
+  const bare = (arg: MathQty) => arg.n === 0 && Object.keys(arg.u).length === 0;
+  const px = args.map((arg) => (bare(arg) ? { n: 0, u: { px: 1 }, i: arg.i } : asPx(arg)));
+  if (px.every((arg) => arg)) return px as MathQty[];
+  const rad = args.map((arg) => (bare(arg) ? { n: 0, u: { rad: 1 }, i: arg.i } : asRad(arg)));
+  if (rad.every((arg) => arg)) return rad as MathQty[];
+  return null;
+}
+
+function lengthQtyPx(qty: MathQty): number | null {
+  return absLengthPx(qty) ?? deskLengthPx(qty);
+}
+
+/** calc-size(270px, size) is 270px. calc-size(max-content, size * 0.5) is half the open line. calc-size(300px, size) still leaves a scrap. */
+function calcSizeQty(inner: string, end: number): MathQty | null {
+  const parts = splitArgs(inner);
+  if (parts.length !== 2) return null;
+  const basisTok = (parts[0] ?? "").replace(/\s+/g, "").toLowerCase();
+  const calc = (parts[1] ?? "").replace(/\s+/g, "");
+  if (!calc) return null;
+  const usesSize = /\bsize\b/i.test(calc);
+  let basis: number | null = null;
+  if (basisTok === "max-content" || basisTok === "min-content" || basisTok === "fit-content") basis = OPEN_LINE;
+  else if (basisTok !== "auto" && basisTok !== "any") {
+    const parsed = parseMathSum(basisTok, 0);
+    if (parsed && parsed.i === basisTok.length) basis = lengthQtyPx(parsed);
+  }
+  const expr = usesSize ? (basis == null ? "" : calc.replace(/\bsize\b/gi, `(${basis}px)`)) : calc;
+  if (!expr) return null;
+  const parsed = parseMathSum(expr, 0);
+  if (!parsed || parsed.i !== expr.length) return null;
+  const px = lengthQtyPx(parsed);
+  if (px == null) return null;
+  return { n: px, u: { px: 1 }, i: end + 1 };
+}
+
+/** The narrowest roll is the one that takes the line. A minimum past the window still shows it. */
+function randomQty(inner: string, end: number): MathQty | null {
+  const body = inner.replace(/^(?:per-element|by-element)\s*,\s*/i, "");
+  const parts = splitArgs(body);
+  if (parts.length < 2) return null;
+  const parsed = parts.slice(0, 2).map((part) => {
+    const compact = part.replace(/\s+/g, "");
+    const qty = parseMathSum(compact, 0);
+    if (!qty || qty.i !== compact.length) return null;
+    return qty;
+  });
+  const a = parsed[0];
+  const b = parsed[1];
+  if (!a || !b) return null;
+  const ap = lengthQtyPx(a);
+  const bp = lengthQtyPx(b);
+  if (ap != null && bp != null) return { n: Math.min(ap, bp), u: { px: 1 }, i: end + 1 };
+  if (!Object.keys(a.u).length && !Object.keys(b.u).length) return { n: Math.min(a.n, b.n), u: blankUnits(), i: end + 1 };
+  return null;
+}
+
 function combineUnits(a: Record<string, number>, b: Record<string, number>, sign: 1 | -1): Record<string, number> {
   const out: Record<string, number> = {};
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
@@ -8874,7 +8996,21 @@ function parseMathSum(s: string, i: number): MathQty | null {
       left = { n: left.n, u: left.u, i: right.i };
       continue;
     }
-    if (!unitsEqual(left.u, right.u)) return null;
+    if (!unitsEqual(left.u, right.u)) {
+      const lp = deskLengthPx(left);
+      const rp = deskLengthPx(right);
+      if (lp != null && rp != null) {
+        left = { n: minus ? lp - rp : lp + rp, u: { px: 1 }, i: right.i };
+        continue;
+      }
+      const la = angleRad(left);
+      const ra = angleRad(right);
+      if (la != null && ra != null) {
+        left = { n: minus ? la - ra : la + ra, u: { rad: 1 }, i: right.i };
+        continue;
+      }
+      return null;
+    }
     left = { n: minus ? left.n - right.n : left.n + right.n, u: left.u, i: right.i };
   }
   return left;
@@ -8899,6 +9035,20 @@ function parseMathMul(s: string, i: number): MathQty | null {
     const right = parseMathUnary(s, left.i + 1);
     if (!right) return null;
     if (divide && right.n === 0) return null;
+    if (divide) {
+      const lp = absLengthPx(left);
+      const rp = absLengthPx(right);
+      if (lp != null && rp != null) {
+        left = { n: lp / rp, u: blankUnits(), i: right.i };
+        continue;
+      }
+      const la = angleRad(left);
+      const ra = angleRad(right);
+      if (la != null && ra != null) {
+        left = { n: la / ra, u: blankUnits(), i: right.i };
+        continue;
+      }
+    }
     left = foldPiRad({
       n: divide ? left.n / right.n : left.n * right.n,
       u: combineUnits(left.u, right.u, divide ? -1 : 1),
@@ -8924,7 +9074,7 @@ function parseMathUnary(s: string, i: number): MathQty | null {
   if (call) return call;
   if (/^infinity(?![a-z0-9_])/i.test(s.slice(i))) return { n: Infinity, u: blankUnits(), i: i + "infinity".length };
   if (/^e(?![a-z0-9_])/i.test(s.slice(i))) return { n: Math.E, u: blankUnits(), i: i + 1 };
-  if (/^pi(?![a-z0-9_])/i.test(s.slice(i))) return { n: 1, u: { pi: 1 }, i: i + 2 };
+  if (/^pi(?![a-z0-9_])/i.test(s.slice(i))) return { n: Math.PI, u: blankUnits(), i: i + 2 };
   const m = /^(\d*\.?\d+)(?:e([+-]?\d+))?([a-z%]*)/i.exec(s.slice(i));
   if (!m?.[1] || m[1] === ".") return null;
   const n = Number(m[1]) * (m[2] ? 10 ** Number(m[2]) : 1);
@@ -9074,9 +9224,20 @@ function inverseAngle(name: string, args: MathQty[]): { n: number; unit: "" | "r
   if (name === "atan2" && args.length === 2) {
     const yArg = args[0];
     const xArg = args[1];
-    if (!yArg || !xArg || !unitsEqual(yArg.u, xArg.u)) return null;
-    const y = yArg.n;
-    const x = xArg.n;
+    if (!yArg || !xArg) return null;
+    let y = yArg.n;
+    let x = xArg.n;
+    const yPx = absLengthPx(yArg);
+    const xPx = absLengthPx(xArg);
+    const yRad = angleRad(yArg);
+    const xRad = angleRad(xArg);
+    if (yPx != null && xPx != null) {
+      y = yPx;
+      x = xPx;
+    } else if (yRad != null && xRad != null) {
+      y = yRad;
+      x = xRad;
+    } else if (!unitsEqual(yArg.u, xArg.u)) return null;
     if (y === 0 && x > 0) return { n: 0, unit: "" };
     if (y === 0 && x < 0) return { n: Math.PI, unit: "rad" };
     if (x === 0 && y > 0) return { n: Math.PI / 2, unit: "rad" };
@@ -9091,12 +9252,19 @@ function inverseAngle(name: string, args: MathQty[]): { n: number; unit: "" | "r
 }
 
 function parseMathCall(s: string, i: number): MathQty | null {
-  const names = ["sibling-index", "sibling-count", "clamp", "hypot", "round", "atan2", "sqrt", "sign", "calc", "asin", "acos", "atan", "min", "max", "mod", "pow", "log", "abs", "rem", "sin", "cos", "tan", "exp", "progress"];
+  const names = ["sibling-index", "sibling-count", "calc-size", "clamp", "hypot", "round", "atan2", "sqrt", "sign", "calc", "asin", "acos", "atan", "min", "max", "mod", "pow", "log", "abs", "rem", "sin", "cos", "tan", "exp", "random", "progress"];
   for (const name of names) {
     if (s.slice(i, i + name.length).toLowerCase() !== name) continue;
     if (s[i + name.length] !== "(") continue;
     let strategy = "";
     let cursor = i + name.length + 1;
+    if (name === "calc-size" || name === "random") {
+      const end = matchingParen(s, i + name.length);
+      if (end < 0) return null;
+      const solved = name === "random" ? randomQty(s.slice(cursor, end), end) : calcSizeQty(s.slice(cursor, end), end);
+      if (!solved) return null;
+      return solved;
+    }
     if (name === "round") {
       const strat = /^(nearest|to-zero|down|up)(?![a-z0-9_-])/i.exec(s.slice(cursor));
       if (strat) {
@@ -9106,7 +9274,7 @@ function parseMathCall(s: string, i: number): MathQty | null {
         cursor += 1;
       }
     }
-    const args: MathQty[] = [];
+    let args: MathQty[] = [];
     if ((name === "sibling-index" || name === "sibling-count") && s[cursor] === ")") {
       if (activeSib) {
         const n = name === "sibling-index" ? activeSib.index : activeSib.count;
@@ -9135,6 +9303,8 @@ function parseMathCall(s: string, i: number): MathQty | null {
       return { n: 0, u: blankUnits(), i: cursor };
     }
     if (args.some((arg) => !Number.isFinite(arg.n)) && !/^(?:min|max|clamp|exp|abs|pow|hypot|calc)$/.test(name)) return null;
+    const aligned = /^(?:min|max|clamp|hypot|mod|rem|round|atan2)$/.test(name) ? alignCompatible(args) : null;
+    if (aligned) args = aligned;
     const unit = args.find((arg) => arg.n !== 0)?.u ?? blankUnits();
     if (name !== "sign" && name !== "sin" && name !== "cos" && name !== "tan" && name !== "log" && name !== "pow" && name !== "sqrt" && name !== "round" && name !== "mod" && name !== "rem" && name !== "hypot") {
       if (args.some((arg) => arg.n !== 0 && !unitsEqual(arg.u, unit))) return null;
@@ -9477,7 +9647,12 @@ function writingShiftCovers(token: string, axis: "x" | "y"): boolean {
   const t = token.replace(/!important/gi, "").replace(/\s+/g, "");
   if (!t) return false;
   const parsed = parseMathSum(t, 0);
-  if (!parsed || parsed.i !== t.length || !Number.isFinite(parsed.n)) return false;
+  if (!parsed || parsed.i !== t.length || !Number.isFinite(parsed.n)) {
+    if (axis === "y" && t.includes("%")) return false;
+    const spanned = writingSpanPx(t);
+    if (spanned == null) return false;
+    return axis === "y" ? spanned <= -55 : spanned <= -84;
+  }
   const units = Object.entries(parsed.u).filter(([, exp]) => exp);
   if (units.length !== 1 || units[0]?.[1] !== 1) return false;
   const unit = units[0]?.[0] ?? "";

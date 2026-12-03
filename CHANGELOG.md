@@ -1,3 +1,22 @@
+# Quire 1.9.104 — The first screen still has the writing
+
+Released 3 December 2026.
+
+1.9.103 still let a length it already drops be written with two different absolute units, or as the narrowest roll of random(), or as calc-size(). 2.54cm / 2in is 1/2. atan2(1in, 2.54cm) is 45deg. 30deg + 0.001rad is still the angle that clips the line at about 270px. calc(270px + 0.001in) is that same window. calc-size(270px, size) is 270px. random(0px, 270px) can sit inside that window. A translate of calc(-50% + 0.001px) is still the park of -50%. Scored again on the same desk. A rule that still shows the writing stays. 300px, 22vw, and random(300px, 400px) still leave a scrap of page. calc-size(300px, size) and calc-size(max-content, size) stay. -6.25vw still leaves a letter of fox. scaleY(0.55) stays. 22dvmax stays. A class hook stays. Colour stays.
+
+- **Two absolute units can no longer stand in for one length.** `calc(540px * sin(asin(2.54cm / 2in)))`, `asin(10mm / 2cm)`, `acos(6pt / 1pc)`, and `asin(50.8q / 1in)` are dropped on a clipped line that does not wrap. `tan(atan2(1in, 2.54cm))` and `tan(atan2(96px, 1in))` are 1. `calc(600px * sin(asin(2.54cm / 2in)))` and `calc(300px * tan(atan2(1in, 2.54cm)))` still show the sentence. A class hook stays. Colour stays.
+- **A sum of two angle units is read.** `sin(30deg + 0.001rad)` and `tan(45deg + 0.001grad)` land on the 270px window and are dropped. `tan(50deg + 0.001rad)` still shows the sentence. `translate: calc(-7vw * tan(0.125turn + 0.001deg))` is dropped. `-6.25vw` still leaves a letter of fox.
+- **Half a pixel past 270px is still that window.** `calc(270px + 0.001in)` is dropped. `calc(300px + 0.001in)` and `calc(22vw + 0.001px)` stay. `translate: calc(-50% + 0.001px)` is dropped. `calc(-6.25vw + 0.001px)` stays.
+- **pi as a number can no longer hide 270px.** `calc(270px * pi / 3.141592653589793)` is the same window as `calc(270px * pi / pi)`. `calc(300px * pi / 3.141592653589793)` still shows the sentence.
+- **calc-size() and random() can no longer hide the line.** `calc-size(270px, size)`, `calc-size(max-content, size * 0.5)`, and `random(0px, 270px, 1px)` are dropped. `calc-size(300px, size)`, `calc-size(max-content, size)`, and `random(300px, 400px, 1px)` stay. A class hook stays. Colour stays.
+- **The same factor still cannot ghost the line.** `scaleY(sin(asin(2.54cm / 2in)))` and `scaleY(cos(60deg + 0.0001rad))` are dropped. `scaleY(0.55)` stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.103 — The first screen still has the writing
 
 Released 3 December 2026.
@@ -10,6 +29,7 @@ Released 3 December 2026.
 - **A taken if() can no longer put that length back.** `if(media(min-width: 0px): 21vw)` and `if(style(--a: 1): 21vw)` are dropped when that branch is the one the desk takes. `if(media(max-width: 0px): 21vw; else: 22vw)` still shows the sentence. An open test stays. A class hook stays. Colour stays.
 - **A custom property of 21dvmax can no longer sneak the width back.** `width: var(--w)` with `--w: 21dvmax` is dropped. `22dvmax` stays. A class hook stays.
 - **A 37.5vw inline border can no longer eat the line.** `border-inline-start: 37.5vw` and `37.5dvmax` are the same 480px already dropped, on a border-box line that does not wrap and clips. `31.25dvmax` still shows the sentence. The wrap and the clip stay. A class hook stays. Colour stays.
+
 
 Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
 
