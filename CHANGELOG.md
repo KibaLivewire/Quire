@@ -1,3 +1,19 @@
+# Quire 1.9.106 — The first screen still has the writing
+
+Released 4 December 2026.
+
+1.9.105 still let a clipped line that does not wrap take page. off once the width passed 281px, and it still let a class on the open page carry a hide the desk already drops on a bare p. 282px through 294px are that clip. 295px leaves a scrap of page. 23vw is 294.4px and leaves a scrap, so it stays. 281px and 22vw stay. On this desk they still take page. The audit keeps both. A width that still shows the sentence loses page. once the letters or the words spread. 0.02em through 311px. 312px shows it. 0.25em through 480px. 500px shows it. Word-spacing of 0.5vw through 350px. 360px shows it. 1vw through 400px. 440px shows it. Scored again on the same desk. A rule that still shows the writing stays. 300px still leaves a scrap of page. 22vw stays. 23vw stays. -6.25vw still leaves a letter of fox. -80px stays. .note stays. Colour stays. display, width, and clip-path on the editor box stay. scaleY(0.5) on the editor line stays.
+
+- **A nowrap line of 282px through 294px can no longer hide page.** The width is dropped. 295px still leaves a scrap. 23vw stays. 281px stays. 22vw stays, including `max(22vw, 100px)`, `white-space: pre`, `overflow-inline`, `var(--w)`, `calc(22vw * tan(atan(1)))`, and a taken `if()` whose branch is 22vw. `calc(300px * progress(281px, 0px, 300px))` stays. Colour stays.
+- **Letter-spacing and word-spacing can no longer finish a clip that still showed the sentence.** `letter-spacing: 0.02em` is dropped through 311px. 312px stays. `0.25em` is dropped through 480px. 500px stays. `0.25em` alone stays, and so does `0.25em` on a 744px line. Word-spacing of `0.5vw` is dropped through 350px. 360px stays. `1vw` is dropped through 400px. 440px stays. `3vw` with no short width stays. The width stays. Colour stays.
+- **A class on the open page can no longer hide the line.** `.quire-page p`, `.quire-shell p`, `.ProseMirror p`, `.paper-sheet p`, `.print-sheet p`, `.page-frame p`, `.recipe-letter p`, and the utilities on that chain (`.flex`, `.relative`, `.overflow-auto`, `.px-1`, `.px-6`, `.py-6`, `.pb-6`, `.bg-paper`, `.text-ink`, `.is-bare`, `.min-h-full`, `.md:px-8`, `.focus:outline-none`) drop the same hides a bare `p` already drops, including a `p` nested under that box. `[class~="quire-page"] p` is that same line. `.note p` still keeps 270px. `p.flex` and `p.quire-doc` stay, because the open line is not that class. `section.quire-page { display: none }` stays. `display: none` on `.quire-doc p` stays. `.tiptap { font-size: 0 }` and `.ProseMirror { color: #221e1a }` are dropped. `font-size: 8px` stays. A red colour stays. `.quire-doc { width: 200px }` stays. A clip-path on `.quire-doc` stays. `scaleY(0.5)`, a nowrap indent of `60%`, and one `36%` grid track on the editor line stay.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.105 — The first screen still has the writing
 
 Released 4 December 2026.

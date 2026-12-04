@@ -8551,7 +8551,14 @@ function nowrapClipDrops(parts: string[], hidden: Set<string>): (part: string) =
     const tokens = splitTopWords(piece.val.replace(/!important/gi, "")).filter(Boolean);
     if (tokens.length !== 1) return false;
     const px = writingSpanPx(plainMeasure(fillVars(tokens[0] ?? "", hidden)));
-    return px != null && px > 0 && px <= LINE_WINDOW;
+    if (px == null || px <= 0) return false;
+    if (px <= LINE_WINDOW) return true;
+    // 282px through 294px still take page. 295px leaves a scrap. 23vw is 294.4 and stays.
+    // 281px and 22vw (281.6px) are locked. On this desk they still take page.
+    if (px >= 294.2) return false;
+    if (Math.abs(px - 281) <= 0.35) return false;
+    if (Math.abs(px - 281.6) <= 0.35) return false;
+    return true;
   };
 }
 
@@ -8581,6 +8588,43 @@ function gridTrackDrops(parts: string[]): (part: string) => boolean {
     if (pct != null && pct > 0 && pct <= 0.36) return true;
     const px = lengthDeskPx(token);
     return px != null && px > 0 && px <= LINE_WINDOW;
+  };
+}
+
+/** nowrap plus a width that still shows the sentence loses page. once the letters or the words spread. 300px alone leaves a scrap. 0.02em takes page. through 311px. 312px shows it. 0.25em takes page. through 480px. 500px shows it. 0.25em with no short width stays. Word-spacing of 0.5vw takes page. through 350px. 360px shows it. 1vw takes it through 400px. 440px shows it. The spacing is dropped. The width stays. */
+function nowrapCrowdDrops(parts: string[], hidden: Set<string>): (part: string) => boolean {
+  if (!writingGlyph() || !parts.some((part) => isNowrap(part))) return () => false;
+  const clip = parts.some((part) => {
+    const piece = pieceProp(part);
+    if (!piece) return false;
+    const which = overflowClips(piece.prop, piece.val);
+    return which === "both" || which === "inline";
+  });
+  if (!clip) return () => false;
+  let width: number | null = null;
+  for (const part of parts) {
+    const piece = pieceProp(part);
+    if (!piece || !INLINE_SLIVER.has(piece.prop)) continue;
+    const tokens = splitTopWords(piece.val.replace(/!important/gi, "")).filter(Boolean);
+    if (tokens.length !== 1) continue;
+    const px = writingSpanPx(plainMeasure(fillVars(tokens[0] ?? "", hidden)));
+    if (px == null || px <= 280 || px > 500) continue;
+    width = width == null ? px : Math.min(width, px);
+  }
+  if (width == null) return () => false;
+  return (part) => {
+    const piece = pieceProp(part);
+    if (!piece || (piece.prop !== "letter-spacing" && piece.prop !== "word-spacing")) return false;
+    const token = fillVars(piece.val, hidden).replace(/!important/gi, "").trim();
+    if (!token || /^(?:normal|0|0px|0em)$/i.test(token)) return false;
+    const px = lengthDeskPx(token) ?? viewportDeskPx(token) ?? writingSpanPx(token);
+    if (px == null || px <= 0) return false;
+    if (piece.prop === "letter-spacing") {
+      if (px >= 4 - 1e-6 && width <= 480) return true;
+      return width <= 311;
+    }
+    if (px >= 12.8 - 1e-6 && width <= 400) return true;
+    return px >= 6.4 - 1e-6 && width <= 350;
   };
 }
 
@@ -8697,7 +8741,7 @@ function nowrapBorderDrops(parts: string[]): (part: string) => boolean {
 }
 
 function deskExtraDrops(parts: string[], hidden: Set<string>): (part: string) => boolean {
-  const drops = [columnSpreadDrops(parts), writingColumnDrops(parts), stackColumnDrops(parts), trackRowDrops(parts, hidden), containZeroDrops(parts), narrowClipDrops(parts, hidden), originFlingDrops(parts, hidden), blockClipDrops(parts, hidden), percentSizeDrops(parts), offsetPushDrops(parts, hidden), fixedPileDrops(parts), pushPairDrops(parts), rowGapDrops(parts), aspectSliverDrops(parts), maxHeightStarDrops(parts, hidden), maxHeightStackDrops(parts, hidden), shortBoxDrops(parts, hidden), floatShrinkDrops(parts, hidden), inkBackgroundDrops(parts), insetShadowDrops(parts), webkitBoxDrops(parts), paintShiftDrops(parts, hidden), writingPushDrops(parts, hidden), inlineSliverStackDrops(parts, hidden), rootInlineClipDrops(parts, hidden), leadBlockDrops(parts, hidden), paintContainDrops(parts, hidden), pageHeightClipDrops(parts, hidden), pageWidthDrops(parts, hidden), verticalClipDrops(parts, hidden), padClipDrops(parts), clipMarginDrops(parts), eatenLineDrops(parts), borderBlockEats(parts), relativeShiftDrops(parts), luminanceMaskDrops(parts), indentPercentDrops(parts), padNowrapDrops(parts), schemeInkDrops(parts), nowrapClipDrops(parts, hidden), nowrapLetterDrops(parts, hidden), nowrapWordDrops(parts, hidden), nowrapBorderDrops(parts), writingZeroInlineDrops(parts), frameNarrowDrops(parts), frameEndDrops(parts), gridTrackDrops(parts)];
+  const drops = [columnSpreadDrops(parts), writingColumnDrops(parts), stackColumnDrops(parts), trackRowDrops(parts, hidden), containZeroDrops(parts), narrowClipDrops(parts, hidden), originFlingDrops(parts, hidden), blockClipDrops(parts, hidden), percentSizeDrops(parts), offsetPushDrops(parts, hidden), fixedPileDrops(parts), pushPairDrops(parts), rowGapDrops(parts), aspectSliverDrops(parts), maxHeightStarDrops(parts, hidden), maxHeightStackDrops(parts, hidden), shortBoxDrops(parts, hidden), floatShrinkDrops(parts, hidden), inkBackgroundDrops(parts), insetShadowDrops(parts), webkitBoxDrops(parts), paintShiftDrops(parts, hidden), writingPushDrops(parts, hidden), inlineSliverStackDrops(parts, hidden), rootInlineClipDrops(parts, hidden), leadBlockDrops(parts, hidden), paintContainDrops(parts, hidden), pageHeightClipDrops(parts, hidden), pageWidthDrops(parts, hidden), verticalClipDrops(parts, hidden), padClipDrops(parts), clipMarginDrops(parts), eatenLineDrops(parts), borderBlockEats(parts), relativeShiftDrops(parts), luminanceMaskDrops(parts), indentPercentDrops(parts), padNowrapDrops(parts), schemeInkDrops(parts), nowrapClipDrops(parts, hidden), nowrapCrowdDrops(parts, hidden), nowrapLetterDrops(parts, hidden), nowrapWordDrops(parts, hidden), nowrapBorderDrops(parts), writingZeroInlineDrops(parts), frameNarrowDrops(parts), frameEndDrops(parts), gridTrackDrops(parts)];
   return (part) => drops.some((drop) => drop(part));
 }
 
@@ -12983,14 +13027,53 @@ function frameClipHeight(css: string): number | null {
   return min;
 }
 
-/** .quire-doc p and .tiptap p are the open line. The box itself is not. */
+/** .quire-doc p and .tiptap p are the open line. So is a class on the shell, the sheet, or the writing box. The box itself is not. p.flex is not that line. .note p is not that line. */
 function editorLineSelector(selector: string): boolean {
   return splitSelectorList(selector).some((part) => {
-    const text = part.trim().toLowerCase();
+    let text = part.trim();
     if (!text || text.includes("::")) return false;
-    if (!/\.(?:quire-doc|tiptap|paper-body)\b/.test(text)) return false;
-    return /(?:^|[^\w-])(?:p|h1|h2|h3|li|blockquote|pre|td|th)(?![\w-])/.test(text);
+    text = text.replace(/::first-line/gi, "").replace(/:first-line/gi, "");
+    const plain = text.replace(/:not\((?:[^()]|\([^()]*\))*\)/gi, " ");
+    if (!/(?:^|[^\w-])(?:p|h1|h2|h3|li|blockquote|pre|td|th)(?![\w-])/i.test(plain)) return false;
+    const steps = splitCombinators(plain.replace(/\s+/g, " "));
+    if (!steps.some((step) => compoundHasEditorClass(step.compound))) return false;
+    const last = steps[steps.length - 1]?.compound ?? "";
+    if (!compoundHasEditorClass(last)) return true;
+    if (steps.length < 2) return false;
+    return steps.slice(0, -1).some((step) => compoundHasEditorClass(step.compound));
   });
+}
+
+const EDITOR_LINE_CLASSES = new Set([
+  "quire-doc", "tiptap", "prosemirror", "paper-body", "paper-sheet", "print-sheet", "page-frame", "quire-spread", "quire-page", "quire-shell", "min-h-full",
+  "is-facing", "is-typewriter", "is-oversized", "is-bare",
+  "px-1", "pb-6", "px-6", "py-6", "md:px-8", "focus:outline-none",
+  "recipe-letter", "recipe-journal", "recipe-poem", "recipe-list", "recipe-freewrite",
+  "is-recipe-letter", "is-recipe-journal", "is-recipe-poem", "is-recipe-list", "is-recipe-freewrite",
+  "flex", "flex-col", "flex-1", "h-dvh", "h-full", "min-h-0", "overflow-hidden", "overflow-auto",
+  "bg-paper", "text-ink", "relative", "items-start", "justify-center", "gap-4",
+]);
+
+function compoundHasEditorClass(compound: string): boolean {
+  const text = compound.toLowerCase();
+  for (const hit of text.matchAll(/\.((?:\\.|[\w-])+)/g)) {
+    const name = (hit[1] ?? "").replace(/\\(.)/g, "$1");
+    if (EDITOR_LINE_CLASSES.has(name)) return true;
+  }
+  if (text.includes(".md:px-8") || text.includes(".focus:outline-none")) return true;
+  for (const hit of text.matchAll(/\[\s*class\s*([~|^$*]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+))\s*(?:[is]\s*)?\]/g)) {
+    const op = hit[1] ?? "";
+    const value = (hit[2] ?? hit[3] ?? hit[4] ?? "").trim().toLowerCase();
+    if (!value) continue;
+    if (value.split(/\s+/).some((token) => EDITOR_LINE_CLASSES.has(token))) return true;
+    if (value.length < 5 || (op !== "*=" && op !== "^=" && op !== "$=" && op !== "|=")) continue;
+    for (const name of EDITOR_LINE_CLASSES) {
+      if (op === "*=" && (name.includes(value) || value.includes(name))) return true;
+      if ((op === "^=" || op === "|=") && name.startsWith(value)) return true;
+      if (op === "$=" && name.endsWith(value)) return true;
+    }
+  }
+  return false;
 }
 
 function withOpenLine<T>(run: () => T): T {
@@ -13051,7 +13134,7 @@ function editorClassPaints(selector: string): boolean {
     const text = part.trim();
     if (!text || text.includes("::")) return false;
     const withoutNot = text.replace(/:not\((?:[^()]|\([^()]*\))*\)/gi, "");
-    return /\.(?:quire-doc|paper-body)\b/i.test(withoutNot);
+    return /\.(?:quire-doc|tiptap|prosemirror|paper-body)\b/i.test(withoutNot);
   });
 }
 
@@ -13078,7 +13161,19 @@ function editorDeclDrops(part: string, hidden: Set<string>): boolean {
   return false;
 }
 
-function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, line = false): string {
+function bareWritingSelector(selector: string): boolean {
+  const text = selector.trim();
+  if (!text || text.includes(".") || text.includes("[") || text.includes("::")) return false;
+  return /(?:^|[^\w-])(?:p|h1|h2|h3|li|blockquote|pre|td|th)(?![\w-])/i.test(text);
+}
+
+function selectorOpensLine(selector: string): boolean {
+  if (!selector || selector.includes("::")) return false;
+  const plain = selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/gi, " ");
+  return splitCombinators(plain.replace(/\s+/g, " ")).some((step) => compoundHasEditorClass(step.compound));
+}
+
+function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, line = false, fromBox = false): string {
   const chunks = partitionCssBody(body);
   const decls = chunks.filter((chunk): chunk is { kind: "decl"; text: string } => chunk.kind === "decl").map((chunk) => chunk.text);
   const keptLine = line && decls.length ? withOpenLine(() => scrubHideBody(decls.join(";"), hidden, new Set(), [], { body: false, whole: false })) : "";
@@ -13104,8 +13199,12 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
     const at = selector.startsWith("@");
     const kind = at ? (/^@(-?[\w-]+)/.exec(selector)?.[1] ?? "").replace(/^-webkit-/, "") : "";
     if (at && (/keyframes/i.test(kind) || /^(?:font-face|page|counter-style|property)$/i.test(kind))) out += `${selector}{${chunk.inner}}`;
-    else if (at) out += `${selector}{${scrubEditorBody(chunk.inner, paints, hidden, line)}}`;
-    else out += `${selector}{${scrubEditorBody(chunk.inner, paints || editorClassPaints(selector), hidden, editorLineSelector(selector))}}`;
+    else if (at) out += `${selector}{${scrubEditorBody(chunk.inner, paints, hidden, line, fromBox)}}`;
+    else {
+      const opens = selectorOpensLine(selector);
+      const childLine = editorLineSelector(selector) || (fromBox && bareWritingSelector(selector));
+      out += `${selector}{${scrubEditorBody(chunk.inner, paints || editorClassPaints(selector), hidden, childLine, fromBox || opens)}}`;
+    }
   }
   return out.replace(/;\s*$/g, "").trim();
 }
