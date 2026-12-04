@@ -13031,7 +13031,9 @@ function frameClipHeight(css: string): number | null {
 function editorLineSelector(selector: string): boolean {
   return splitSelectorList(selector).some((part) => {
     let text = part.trim();
-    if (!text || text.includes("::")) return false;
+    if (!text) return false;
+    const linePseudo = /::first-line\s*$/i.test(text) || /(?<!:):first-line\s*$/i.test(text);
+    if (text.includes("::") && !linePseudo) return false;
     text = text.replace(/::first-line/gi, "").replace(/:first-line/gi, "");
     const plain = text.replace(/:not\((?:[^()]|\([^()]*\))*\)/gi, " ");
     if (!/(?:^|[^\w-])(?:p|h1|h2|h3|li|blockquote|pre|td|th)(?![\w-])/i.test(plain)) return false;
@@ -13167,16 +13169,160 @@ function bareWritingSelector(selector: string): boolean {
   return /(?:^|[^\w-])(?:p|h1|h2|h3|li|blockquote|pre|td|th)(?![\w-])/i.test(text);
 }
 
+/** A class on the sheet, the frame, or the writing box. The open line is not this. .note is not this. */
+function editorBoxSelector(selector: string): boolean {
+  if (!selector || selector.includes("@")) return false;
+  if (editorLineSelector(selector)) return false;
+  return splitSelectorList(selector).some((part) => {
+    const text = part.trim();
+    if (!text || text.includes("::")) return false;
+    const plain = text.replace(/:not\((?:[^()]|\([^()]*\))*\)/gi, " ");
+    const steps = splitCombinators(plain.replace(/\s+/g, " "));
+    const last = steps[steps.length - 1]?.compound ?? "";
+    return compoundHasEditorClass(last);
+  });
+}
+
+/** Colour and face on the writing element. An ancestor class inherits under .quire-doc, so it is not this. */
+function editorInkSelector(selector: string): boolean {
+  if (!selector || selector.includes("::")) return false;
+  return splitSelectorList(selector).some((part) => {
+    const text = part.trim().replace(/:not\((?:[^()]|\([^()]*\))*\)/gi, " ");
+    const steps = splitCombinators(text.replace(/\s+/g, " "));
+    const last = steps[steps.length - 1]?.compound ?? "";
+    if (!last || /(?:^|[^\w-])(?:p|h1|h2|h3|li|blockquote|pre|td|th)(?![\w-])/i.test(last)) return false;
+    return /\.(?:quire-doc|tiptap|prosemirror|min-h-full|px-1|pb-6)\b/i.test(last);
+  });
+}
+
+function editorCoverSelector(selector: string): boolean {
+  return splitSelectorList(selector).some((part) => {
+    const trimmed = part.trim();
+    const pseudo = /::?(?:before|after)\s*$/i.exec(trimmed);
+    if (!pseudo || pseudo.index == null) return false;
+    const head = trimmed.slice(0, pseudo.index).trim();
+    if (!head) return false;
+    return editorBoxSelector(head) || editorLineSelector(head) || editorInkSelector(head);
+  });
+}
+
+const SHEET_FACE = /^(?:canvas|window|menu|infobackground|appworkspace|background)$/i;
+
+/** The writing element's own colour. #1c1917 and buttonface still read. #221e1a, canvas, and light-dark's dark sheet do not. */
+function editorSurfaceColorHides(raw: string): boolean {
+  const plain = raw.replace(/!important/gi, "").trim();
+  if (!plain || /^(?:inherit|initial|unset|revert|revert-layer|currentcolor)$/i.test(plain)) return false;
+  if (pieceIsClearColor(plain) || colorSitsOnSheet(plain)) return true;
+  if (SHEET_FACE.test(plain)) return true;
+  const hit = /^light-dark\(([\s\S]*)\)$/i.exec(plain);
+  if (!hit) return false;
+  const bits = splitArgs(hit[1] ?? "").map((part) => part.trim()).filter(Boolean);
+  const dark = bits[1] ?? "";
+  return Boolean(dark) && editorSurfaceColorHides(dark);
+}
+
+function boxLengthPx(token: string): number | null {
+  const plain = token.replace(/!important/gi, "").trim();
+  if (!plain) return null;
+  return lengthDeskPx(plain) ?? viewportDeskPx(plain);
+}
+
+/** translateY(-60px) parks the line above the sheet. -55px still reads. 760px walks it off the first screen. 700px still shows it. */
+function boxShiftOff(token: string): boolean {
+  const px = boxLengthPx(token);
+  return px != null && (px <= -60 || px >= 760);
+}
+
+/** padding-top of 98vh or 800px walks the line off this screen. 96vh and 90vh and 700px still show it. */
+function boxWalkOff(token: string): boolean {
+  const px = boxLengthPx(token);
+  return px != null && px >= 784 - 0.5;
+}
+
+function boxFilterHides(val: string): boolean {
+  if (functionCallsNamed(val, ["brightness"]).some((inner) => {
+    const arg = (splitArgs(inner)[0] ?? inner).trim();
+    const amount = filterAmount(arg.replace(/!important/gi, "").trim());
+    return amount != null && amount >= 0 && amount < 0.1;
+  })) return true;
+  if (functionCallsNamed(val, ["blur"]).some((inner) => {
+    const arg = (splitArgs(inner)[0] ?? inner).trim();
+    const px = lengthPx(arg) ?? lengthDeskPx(arg);
+    return px != null && Math.abs(px) >= 6;
+  })) return true;
+  return functionCallsNamed(val, ["opacity"]).some((inner) => {
+    const arg = (splitArgs(inner)[0] ?? inner).trim();
+    const amount = filterAmount(arg.replace(/!important/gi, "").trim());
+    return amount != null && amount >= 0 && amount < 0.1;
+  });
+}
+
+function boxTransformHides(val: string): boolean {
+  for (const call of namedFunctionCalls(val, ["scale3d", "scalex", "scaley", "scale", "translate3d", "translatex", "translatey", "translate"])) {
+    if (call.name === "scale" || call.name === "scale3d" || call.name === "scalex" || call.name === "scaley") {
+      const nums = splitArgs(call.inner).map((part) => scaleNumber(part.trim()));
+      if (call.name === "scaley" || call.name === "scalex") {
+        const n = nums[0];
+        if (n != null && Math.abs(n) < 0.2) return true;
+      } else if (nums.some((n) => n != null && Math.abs(n) < 0.2)) return true;
+    } else {
+      const args = splitArgs(call.inner).flatMap((part) => splitTopWords(part)).filter(Boolean);
+      const y = call.name === "translatey" ? args[0] : call.name === "translate" || call.name === "translate3d" ? args[1] : undefined;
+      if (y && boxShiftOff(y)) return true;
+    }
+  }
+  return false;
+}
+
+/** The box around the open line. display, width, and clip-path stay. opacity 0.12 stays. scaleY(0.5) stays. zoom 0.2 stays. */
+function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string>, ink: boolean): boolean {
+  const piece = pieceProp(part);
+  if (!piece) return false;
+  const prop = piece.prop;
+  if (prop === "display" || prop === "pointer-events" || prop === "clip-path" || prop === "-webkit-clip-path" || INLINE_SLIVER.has(prop) || prop === "min-width" || prop === "min-inline-size") return false;
+  if (declarationUsesHidingAnim(part, anims)) return true;
+  if (prop === "color" || prop === "-webkit-text-fill-color" || prop === "text-fill-color") return ink && valueCanHide(piece.val, hidden, editorSurfaceColorHides);
+  if (prop === "font-size") return ink && faceResolvesTiny(piece.val);
+  if (prop === "opacity") {
+    return valueCanHide(piece.val, hidden, (raw) => {
+      const n = filterAmount(raw.replace(/!important/gi, "").trim());
+      return n != null && n >= 0 && n < 0.1;
+    });
+  }
+  if (prop === "visibility") return valueCanHide(piece.val, hidden, (raw) => /\b(?:hidden|collapse)\b/i.test(raw));
+  if (prop === "content-visibility") return valueCanHide(piece.val, hidden, (raw) => /\bhidden\b/i.test(raw));
+  if (prop === "filter" || prop === "-webkit-filter") return boxFilterHides(piece.val);
+  if (prop === "zoom" || prop === "scale") {
+    return splitScaleParts(piece.val.replace(/!important/gi, "")).some((arg) => valueCanHide(arg, hidden, (raw) => {
+      const n = scaleNumber(raw);
+      return n != null && Math.abs(n) < 0.2;
+    }));
+  }
+  if (prop === "transform" || prop === "-webkit-transform") return boxTransformHides(piece.val);
+  if (prop === "translate") {
+    const args = splitTopWords(piece.val.replace(/!important/gi, ""));
+    return Boolean(args[1] && boxShiftOff(args[1]));
+  }
+  if (prop === "padding-top" || prop === "padding-block-start" || prop === "margin-top" || prop === "margin-block-start") {
+    const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
+    return boxWalkOff(token);
+  }
+  if (prop === "padding" || prop === "padding-block" || prop === "margin" || prop === "margin-block") {
+    return boxTokens(piece.val).slice(0, 1).some((token) => boxWalkOff(token));
+  }
+  return false;
+}
+
 function selectorOpensLine(selector: string): boolean {
   if (!selector || selector.includes("::")) return false;
   const plain = selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/gi, " ");
   return splitCombinators(plain.replace(/\s+/g, " ")).some((step) => compoundHasEditorClass(step.compound));
 }
 
-function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, line = false, fromBox = false): string {
+function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, line = false, fromBox = false, box = false, ink = false, anims: Set<string> = new Set()): string {
   const chunks = partitionCssBody(body);
   const decls = chunks.filter((chunk): chunk is { kind: "decl"; text: string } => chunk.kind === "decl").map((chunk) => chunk.text);
-  const keptLine = line && decls.length ? withOpenLine(() => scrubHideBody(decls.join(";"), hidden, new Set(), [], { body: false, whole: false })) : "";
+  const keptLine = line && decls.length ? withOpenLine(() => scrubHideBody(decls.join(";"), hidden, anims, [], { body: false, whole: false })) : "";
   let out = "";
   let emittedLine = false;
   for (const chunk of chunks) {
@@ -13192,6 +13338,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
         }
         continue;
       }
+      if (box && editorBoxDeclDrops(chunk.text, hidden, anims, ink)) continue;
       if (!(paints && editorDeclDrops(chunk.text, hidden))) out += `${chunk.text}; `;
       continue;
     }
@@ -13199,11 +13346,16 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
     const at = selector.startsWith("@");
     const kind = at ? (/^@(-?[\w-]+)/.exec(selector)?.[1] ?? "").replace(/^-webkit-/, "") : "";
     if (at && (/keyframes/i.test(kind) || /^(?:font-face|page|counter-style|property)$/i.test(kind))) out += `${selector}{${chunk.inner}}`;
-    else if (at) out += `${selector}{${scrubEditorBody(chunk.inner, paints, hidden, line, fromBox)}}`;
-    else {
+    else if (at) out += `${selector}{${scrubEditorBody(chunk.inner, paints, hidden, line, fromBox, box, ink, anims)}}`;
+    else if (editorCoverSelector(selector) && !chunk.inner.includes("{")) {
+      let next = chunk.inner;
+      if (pseudoCovers(next, hidden) || pseudoInsetCovers(next, hidden) || pseudoBandCovers(next) || pseudoGlyphCover(next)) next = scrubPseudoCover(next);
+      out += `${selector}{${next}}`;
+    } else {
       const opens = selectorOpensLine(selector);
       const childLine = editorLineSelector(selector) || (fromBox && bareWritingSelector(selector));
-      out += `${selector}{${scrubEditorBody(chunk.inner, paints || editorClassPaints(selector), hidden, childLine, fromBox || opens)}}`;
+      const childBox = !childLine && editorBoxSelector(selector);
+      out += `${selector}{${scrubEditorBody(chunk.inner, paints || editorClassPaints(selector), hidden, childLine, fromBox || opens, childBox, editorInkSelector(selector), anims)}}`;
     }
   }
   return out.replace(/;\s*$/g, "").trim();
@@ -13275,7 +13427,7 @@ function partitionCssBody(body: string): Array<{ kind: "decl"; text: string } | 
 }
 
 function scrubEditorFace(css: string, hidden: Set<string>): string {
-  return scrubEditorBody(css, false, hidden);
+  return scrubEditorBody(css, false, hidden, false, false, false, false, hidingKeyframeNames(css, hidden));
 }
 
 /** Add-on CSS can restyle the desk. It cannot pull a remote sheet or image, or hide the desk. */

@@ -1,3 +1,21 @@
+# Quire 1.9.107 — The first screen still has the writing
+
+Released 4 December 2026.
+
+1.9.106 still let a class on the open page blank the sheet when the rule sat on the box, not on the line. opacity 0 on .quire-doc, .paper-sheet, .paper-body, .quire-page, .quire-shell, .page-frame, .print-sheet, .px-1, and the other classes on that chain took the sentence off. So did brightness(0), a blur of 40px, visibility hidden, content-visibility hidden, scale 0, zoom 0.1, a translate of -60px, padding-top of 800px or 98vh, a first-line face of 0, a ::before painted in the sheet colour, an animation that ends at opacity 0, #221e1a on .px-1, and canvas on the writing. Scored again on the same desk. A rule that still shows the writing stays. opacity 0.12 stays. translate of -55px still reads. -7vw on the box still shows page. 96vh and 700px of padding still show the sentence. zoom 0.2 stays. buttonface stays. #1c1917 stays. canvastext stays. display, width, and clip-path on the editor box stay. scaleY(0.5) stays. .note stays. 22vw stays. 40% stays. 38% is 283px. That clip was already dropped.
+
+- **A class on the open page can no longer fade, blur, or park the sheet.** opacity under 0.1 is dropped on the shell, the page, the frame, the sheet, the body, and the writing box, including .px-1 and .overflow-hidden. 0.12 stays. brightness(0) is dropped. A blur of 6px or more is dropped. visibility hidden and content-visibility hidden are dropped. scale and zoom under 0.2 are dropped. 0.2 stays. scaleY(0.5) stays. A translate of -60px or 760px on the box is dropped. -55px stays. -7vw stays. Colour stays.
+- **A pad that walks the line off this screen is dropped.** padding-top and margin-top of 98vh or 800px on the body are dropped. 96vh and 700px still show the sentence. Colour stays.
+- **The first line, and a sheet painted over it, can no longer hide the words.** font-size 0 on `.quire-doc p::first-line` is dropped. A real size stays. An absolute `::before` or `::after` on the writing, painted `#221e1a`, loses the paint. The words stay.
+- **An animation that ends on a hide can no longer run on the writing box.** A keyframe of opacity 0 drops the animation. A spin stays. `.note` stays.
+- **The writing element's own ink can no longer be the sheet.** `#221e1a` on `.px-1`, `.pb-6`, and `.min-h-full` is dropped. `canvas`, `window`, `menu`, `infobackground`, `appworkspace`, and `background` are dropped. `light-dark` whose dark colour is the sheet is dropped. `#1c1917`, `#ece6dc`, `buttonface`, and `canvastext` stay. font-size 0 on those classes is dropped. 8px stays. A colour on `.flex` stays, because the writing sets its own ink. display, width, and clip-path on the editor box stay.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.106 — The first screen still has the writing
 
 Released 4 December 2026.
