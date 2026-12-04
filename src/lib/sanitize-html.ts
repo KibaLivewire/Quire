@@ -758,7 +758,8 @@ function scaleNumber(token: string): number | null {
 function axesBlow(x: number, y: number): boolean {
   const writing = (activePaint || activeInk) && !activeStar && !activeRepeat;
   if (writing) {
-    if (y > 0 && y < 0.55) return true;
+    // The open line ghosts under 0.55. On the editor line, 0.5 still reads. Flatter than that does not.
+    if (y > 0 && y < (activeEditorLine ? 0.5 : 0.55)) return true;
     if (x >= 1.4 || y >= 1.5) return true;
   }
   if (activeRepeat && activeDivs >= 4 && (x >= 1.15 || y >= 1.15)) return true;
@@ -3583,11 +3584,17 @@ function lengthDeskPx(token: string): number | null {
   const units = Object.entries(parsed.u).filter(([, exp]) => exp);
   if (units.length !== 1 || units[0]?.[1] !== 1) return null;
   const unit = units[0]?.[0] ?? "";
+  if (unit === "px") return parsed.n;
   if (unit === "em" || unit === "rem" || unit === "ic" || unit === "ric") return parsed.n * 16;
   if (unit === "lh" || unit === "rlh") return parsed.n * 16;
   if (unit === "ch" || unit === "rch") return parsed.n * 8;
   if (unit === "cap" || unit === "rcap") return parsed.n * 10;
   if (unit === "ex" || unit === "rex") return parsed.n * 7;
+  if ((unit === "cqw" || unit === "cqi" || unit === "cqmin") && containerInlinePxOpen != null) {
+    const basis = unit === "cqmin" && containerBlockPxOpen != null ? Math.min(containerInlinePxOpen, containerBlockPxOpen) : containerInlinePxOpen;
+    return (parsed.n / 100) * basis;
+  }
+  if ((unit === "cqh" || unit === "cqb") && containerBlockPxOpen != null) return (parsed.n / 100) * containerBlockPxOpen;
   return null;
 }
 
@@ -5439,7 +5446,7 @@ function declarationHidesDesk(piece: string, hidden: Set<string>): boolean {
   if (!prop || !val) return false;
   if (wholeFunction(val, "if")) return ifCanHide(val, hidden, (branch) => declarationHidesDesk(`${prop}: ${branch}`, hidden));
   if (prop === "all") return valueCanHide(val, hidden, (raw) => /^(?:initial|revert)$/i.test(raw.replace(/!important/gi, "").trim()));
-  if (prop === "display" || prop === "pointer-events") return valueCanHide(val, hidden, (v) => /\bnone\b/i.test(v));
+  if (!activeEditorLine && (prop === "display" || prop === "pointer-events")) return valueCanHide(val, hidden, (v) => /\bnone\b/i.test(v));
   if (prop === "visibility") return valueCanHide(val, hidden, (v) => /\b(?:hidden|collapse)\b/i.test(v));
   if (prop === "content-visibility") return valueCanHide(val, hidden, (v) => /\bhidden\b/i.test(v) || ((activePaint || activePage) && /\bauto\b/i.test(v)));
   if (activeFrameOnly && activeBorder && (prop === "height" || prop === "max-height" || prop === "block-size" || prop === "max-block-size") && valueCanHide(val, hidden, frameSliver)) return true;
@@ -5692,6 +5699,8 @@ let activeRecipe = false;
 let activeBorder = false;
 /** True only when the rule matches a paragraph on the open page. A heading is taller, and a class is not this. */
 let activeLine = false;
+/** .quire-doc p is that same line, but display:none on it stays, and scaleY(0.5) still reads. */
+let activeEditorLine = false;
 /** True only when every open-page match is the sheet frame or the recipe box. A bare div also matches those, and 8in on every div is a different rule. */
 let activeFrameOnly = false;
 let containerBlockOpen = false;
@@ -7561,7 +7570,8 @@ function paintShiftDrops(parts: string[], hidden: Set<string>): (part: string) =
       valueCanHide(token, hidden, (raw) => {
         const plain = raw.replace(/!important/gi, "").trim();
         const px = lengthDeskPx(plain);
-        const limit = piece.prop === "left" || piece.prop === "inset-inline-start" ? -90 : -100;
+        // -7vw is -89.6px on this desk. -90px already walked The fox off. -80px still leaves a letter.
+        const limit = piece.prop === "left" || piece.prop === "inset-inline-start" ? -89.5 : -100;
         if (px != null && px <= limit) return true;
         const pct = percentOf(plain);
         return pct != null && pct <= -0.5;
@@ -8023,6 +8033,7 @@ function luminanceMaskDrops(parts: string[]): (part: string) => boolean {
 
 /** A nowrap indent of 60% walks page. off the sheet. 55% still shows the sentence. The sheet already clips, so the rule does not have to say overflow. */
 function indentPercentDrops(parts: string[]): (part: string) => boolean {
+  if (activeEditorLine) return () => false;
   if (!parts.some((part) => isNowrap(part))) return () => false;
   return (part) => {
     const piece = pieceProp(part);
@@ -8419,7 +8430,8 @@ function collectSchemeLight(css: string): boolean {
 function writingSpanPx(token: string): number | null {
   const raw = unwrapTakenIf(token, new Set()).replace(/!important/gi, "").trim();
   if (!raw) return null;
-  return withSib(activeSib ?? LINE_SIB, () => spanExpr(raw.replace(/\s+/g, "")));
+  const expanded = raw.replace(/([+-]?(?:\d+\.?\d*|\.\d+))%/g, (_, n: string) => `(${(Number(n) / 100) * WRITING_W}px)`);
+  return withSib(activeSib ?? LINE_SIB, () => spanExpr(expanded.replace(/\s+/g, "")));
 }
 
 function spanExpr(token: string): number | null {
@@ -8545,6 +8557,7 @@ function nowrapClipDrops(parts: string[], hidden: Set<string>): (part: string) =
 
 /** One grid track of 36% or 270px, clipped, takes page. off the line. calc(36% * tan(45deg)) is that same track. 38% and 300px still show the sentence. Two tracks stay. The track is dropped. The grid and the clip stay. A track with no clip stays. */
 function gridTrackDrops(parts: string[]): (part: string) => boolean {
+  if (activeEditorLine) return () => false;
   if (!writingGlyph()) return () => false;
   const grid = parts.some((part) => {
     const piece = pieceProp(part);
@@ -8890,7 +8903,7 @@ function deskLengthPx(qty: MathQty): number | null {
 }
 
 function asPx(qty: MathQty): MathQty | null {
-  const px = absLengthPx(qty);
+  const px = deskLengthPx(qty) ?? containerQtyPx(qty);
   if (px == null) return null;
   return { n: px, u: { px: 1 }, i: qty.i };
 }
@@ -8913,6 +8926,23 @@ function alignCompatible(args: MathQty[]): MathQty[] | null {
 
 function lengthQtyPx(qty: MathQty): number | null {
   return absLengthPx(qty) ?? deskLengthPx(qty);
+}
+
+/** cqw uses the open container when its inline size is known. A viewport unit is already a desk length. */
+function containerQtyPx(qty: MathQty): number | null {
+  const one = pureUnit(qty);
+  if (!one || one.exp !== 1) return null;
+  if ((one.unit === "cqw" || one.unit === "cqi") && containerInlinePxOpen != null) return (qty.n / 100) * containerInlinePxOpen;
+  if (one.unit === "cqmin" && containerInlinePxOpen != null) {
+    const block = containerBlockPxOpen;
+    const basis = block != null ? Math.min(containerInlinePxOpen, block) : containerInlinePxOpen;
+    return (qty.n / 100) * basis;
+  }
+  if ((one.unit === "cqh" || one.unit === "cqb") && containerBlockPxOpen != null) return (qty.n / 100) * containerBlockPxOpen;
+  if (one.unit === "cqmax" && (containerInlinePxOpen != null || containerBlockPxOpen != null)) {
+    return (qty.n / 100) * Math.max(containerInlinePxOpen ?? 0, containerBlockPxOpen ?? 0);
+  }
+  return null;
 }
 
 /** calc-size(270px, size) is 270px. calc-size(max-content, size * 0.5) is half the open line. calc-size(300px, size) still leaves a scrap. */
@@ -9036,18 +9066,17 @@ function parseMathMul(s: string, i: number): MathQty | null {
     if (!right) return null;
     if (divide && right.n === 0) return null;
     if (divide) {
-      const lp = absLengthPx(left);
-      const rp = absLengthPx(right);
-      if (lp != null && rp != null) {
-        left = { n: lp / rp, u: blankUnits(), i: right.i };
-        continue;
-      }
       const la = angleRad(left);
       const ra = angleRad(right);
       if (la != null && ra != null) {
         left = { n: la / ra, u: blankUnits(), i: right.i };
         continue;
       }
+    }
+    const fused = fuseLengths(left, right, divide);
+    if (fused) {
+      left = fused;
+      continue;
     }
     left = foldPiRad({
       n: divide ? left.n / right.n : left.n * right.n,
@@ -9056,6 +9085,38 @@ function parseMathMul(s: string, i: number): MathQty | null {
     });
   }
   return left;
+}
+
+/** 21px / 21vw is a number. 300px * 21px / 21vw is that number of pixels. A unit that is not a desk length stays unread. */
+function fuseLengths(left: MathQty, right: MathQty, divide: boolean): MathQty | null {
+  const lp = lengthPower(left);
+  const rp = lengthPower(right);
+  if (!lp || !rp) return null;
+  if (divide && rp.n === 0) return null;
+  const exp = divide ? lp.exp - rp.exp : lp.exp + rp.exp;
+  const n = divide ? lp.n / rp.n : lp.n * rp.n;
+  if (!Number.isFinite(n) || !Number.isInteger(exp)) return null;
+  if (exp === 0) return { n, u: blankUnits(), i: right.i };
+  return { n, u: { px: exp }, i: right.i };
+}
+
+function lengthPower(qty: MathQty): { n: number; exp: number } | null {
+  const entries = Object.entries(qty.u).filter(([, exp]) => exp);
+  if (!entries.length) {
+    if (!Number.isFinite(qty.n)) return null;
+    return { n: qty.n, exp: 0 };
+  }
+  let n = qty.n;
+  let exp = 0;
+  for (const [unit, e] of entries) {
+    if (!/^(?:px|pt|pc|in|cm|mm|q|(?:[dls])?v(?:w|h|i|b|min|max)|cqw|cqi|cqh|cqb|cqmin|cqmax)$/.test(unit)) return null;
+    const one = deskLengthPx({ n: 1, u: { [unit]: 1 }, i: qty.i }) ?? containerQtyPx({ n: 1, u: { [unit]: 1 }, i: qty.i });
+    if (one == null) return null;
+    n *= one ** e;
+    exp += e;
+  }
+  if (!Number.isFinite(n)) return null;
+  return { n, exp };
 }
 
 function parseMathUnary(s: string, i: number): MathQty | null {
@@ -9227,8 +9288,8 @@ function inverseAngle(name: string, args: MathQty[]): { n: number; unit: "" | "r
     if (!yArg || !xArg) return null;
     let y = yArg.n;
     let x = xArg.n;
-    const yPx = absLengthPx(yArg);
-    const xPx = absLengthPx(xArg);
+    const yPx = deskLengthPx(yArg) ?? containerQtyPx(yArg);
+    const xPx = deskLengthPx(xArg) ?? containerQtyPx(xArg);
     const yRad = angleRad(yArg);
     const xRad = angleRad(xArg);
     if (yPx != null && xPx != null) {
@@ -9303,7 +9364,7 @@ function parseMathCall(s: string, i: number): MathQty | null {
       return { n: 0, u: blankUnits(), i: cursor };
     }
     if (args.some((arg) => !Number.isFinite(arg.n)) && !/^(?:min|max|clamp|exp|abs|pow|hypot|calc)$/.test(name)) return null;
-    const aligned = /^(?:min|max|clamp|hypot|mod|rem|round|atan2)$/.test(name) ? alignCompatible(args) : null;
+    const aligned = /^(?:min|max|clamp|hypot|mod|rem|round|atan2|progress)$/.test(name) ? alignCompatible(args) : null;
     if (aligned) args = aligned;
     const unit = args.find((arg) => arg.n !== 0)?.u ?? blankUnits();
     if (name !== "sign" && name !== "sin" && name !== "cos" && name !== "tan" && name !== "log" && name !== "pow" && name !== "sqrt" && name !== "round" && name !== "mod" && name !== "rem" && name !== "hypot") {
@@ -9390,13 +9451,21 @@ function parseMathCall(s: string, i: number): MathQty | null {
       return { n: ang.n, u: ang.unit ? { [ang.unit]: 1 } : blankUnits(), i: cursor };
     } else if (name === "progress") {
       if (args.length !== 3) return null;
-      const value = args[0];
-      const start = args[1];
-      const end = args[2];
+      const aligned = alignCompatible(args);
+      const use = aligned ?? args;
+      if (!aligned) {
+        const unit = use[0]?.u ?? blankUnits();
+        if (use.some((arg) => !unitsEqual(arg.u, unit))) return null;
+      }
+      const value = use[0];
+      const start = use[1];
+      const end = use[2];
       if (!value || !start || !end || [value, start, end].some((arg) => !Number.isFinite(arg.n))) return null;
       const span = end.n - start.n;
       if (span === 0) return { n: Number.NaN, u: blankUnits(), i: cursor };
-      return { n: (value.n - start.n) / span, u: blankUnits(), i: cursor };
+      // Chromium clamps progress() to the 0–1 range. A ratio past that end is 0 or 1, not a longer shift.
+      const ratio = (value.n - start.n) / span;
+      return { n: Math.min(1, Math.max(0, ratio)), u: blankUnits(), i: cursor };
     } else if (args.length !== 1) return null;
     else n = args[0]?.n ?? Number.NaN;
     return { n, u: unit, i: cursor };
@@ -12636,6 +12705,19 @@ function containerAxisOpen(body: string, axis: "inline" | "block"): boolean {
   return false;
 }
 
+function classContainerBasis(selector: string, axis: "inline" | "block"): number | null {
+  const text = selector.toLowerCase();
+  if (axis === "inline") {
+    if (/\.paper-sheet\b/.test(text)) return 816;
+    if (/\.(?:paper-body|quire-doc|tiptap)\b/.test(text)) return WRITING_W;
+  }
+  if (axis === "block") {
+    if (/\.paper-sheet\b/.test(text)) return 1056;
+    if (/\.(?:paper-body|quire-doc|tiptap)\b/.test(text)) return 900;
+  }
+  return null;
+}
+
 function sheetContainerPx(css: string, axis: "inline" | "block"): number | null {
   let min: number | null = null;
   const walk = (sheet: string): void => {
@@ -12676,10 +12758,14 @@ function sheetContainerPx(css: string, axis: "inline" | "block"): number | null 
       const close = matchingBrace(sheet, open);
       if (close < 0) return;
       const body = sheet.slice(open + 1, close);
-      if (selectorTargetsOpenPage(selector) || selectorMatchesRecipe(selector, null) || selectorMatchesBorder(selector, null)) {
+      const basis = classContainerBasis(selector, axis);
+      if (selectorTargetsOpenPage(selector) || selectorMatchesRecipe(selector, null) || selectorMatchesBorder(selector, null) || basis != null) {
         const px = containerSizePx(body, axis);
         const column = (selectorMatchesRecipe(selector, null) || selectorMatchesBorder(selector, null)) && axis === "inline" && px == null && containerAxisOpen(body, axis) ? WRITING_W : null;
-        const used = px ?? column;
+        const rootSel = splitSelectorList(selector).some((part) => /^(?:html|body|\*)$/i.test(part.trim()));
+        const root = rootSel && px == null && containerAxisOpen(body, axis) ? (axis === "inline" ? 1280 : 800) : null;
+        const known = basis != null && px == null && containerAxisOpen(body, axis) ? basis : null;
+        const used = px ?? column ?? known ?? root;
         if (used != null) min = min == null ? used : Math.min(min, used);
       }
       if (body.includes("{")) walk(body);
@@ -12897,6 +12983,68 @@ function frameClipHeight(css: string): number | null {
   return min;
 }
 
+/** .quire-doc p and .tiptap p are the open line. The box itself is not. */
+function editorLineSelector(selector: string): boolean {
+  return splitSelectorList(selector).some((part) => {
+    const text = part.trim().toLowerCase();
+    if (!text || text.includes("::")) return false;
+    if (!/\.(?:quire-doc|tiptap|paper-body)\b/.test(text)) return false;
+    return /(?:^|[^\w-])(?:p|h1|h2|h3|li|blockquote|pre|td|th)(?![\w-])/.test(text);
+  });
+}
+
+function withOpenLine<T>(run: () => T): T {
+  const prevPaint = activePaint;
+  const prevStar = activeStar;
+  const prevRepeat = activeRepeat;
+  const prevPage = activePage;
+  const prevInk = activeInk;
+  const prevRoot = activeRoot;
+  const prevHtml = activeHtml;
+  const prevDivs = activeDivs;
+  const prevChain = activeChain;
+  const prevStack = activeStack;
+  const prevLine = activeLine;
+  const prevEditor = activeEditorLine;
+  const prevRecipe = activeRecipe;
+  const prevBorder = activeBorder;
+  const prevFrame = activeFrameOnly;
+  activePaint = true;
+  activeStar = false;
+  activeRepeat = false;
+  activePage = true;
+  activeInk = false;
+  activeRoot = false;
+  activeHtml = false;
+  activeDivs = 0;
+  activeChain = false;
+  activeStack = false;
+  activeLine = true;
+  activeEditorLine = true;
+  activeRecipe = false;
+  activeBorder = false;
+  activeFrameOnly = false;
+  try {
+    return run();
+  } finally {
+    activePaint = prevPaint;
+    activeStar = prevStar;
+    activeRepeat = prevRepeat;
+    activePage = prevPage;
+    activeInk = prevInk;
+    activeRoot = prevRoot;
+    activeHtml = prevHtml;
+    activeDivs = prevDivs;
+    activeChain = prevChain;
+    activeStack = prevStack;
+    activeLine = prevLine;
+    activeEditorLine = prevEditor;
+    activeRecipe = prevRecipe;
+    activeBorder = prevBorder;
+    activeFrameOnly = prevFrame;
+  }
+}
+
 /** The editor class is not in the desk tree, so a sheet colour or a hairline face on it still paints the writing. #1c1917 stays. A real size stays. display, width, and clip-path stay. */
 function editorClassPaints(selector: string): boolean {
   return splitSelectorList(selector).some((part) => {
@@ -12930,8 +13078,40 @@ function editorDeclDrops(part: string, hidden: Set<string>): boolean {
   return false;
 }
 
-function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>): string {
+function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, line = false): string {
+  const chunks = partitionCssBody(body);
+  const decls = chunks.filter((chunk): chunk is { kind: "decl"; text: string } => chunk.kind === "decl").map((chunk) => chunk.text);
+  const keptLine = line && decls.length ? withOpenLine(() => scrubHideBody(decls.join(";"), hidden, new Set(), [], { body: false, whole: false })) : "";
   let out = "";
+  let emittedLine = false;
+  for (const chunk of chunks) {
+    if (chunk.kind === "raw") {
+      out += chunk.text;
+      continue;
+    }
+    if (chunk.kind === "decl") {
+      if (line) {
+        if (!emittedLine) {
+          emittedLine = true;
+          if (keptLine) out += `${keptLine}; `;
+        }
+        continue;
+      }
+      if (!(paints && editorDeclDrops(chunk.text, hidden))) out += `${chunk.text}; `;
+      continue;
+    }
+    const selector = chunk.selector;
+    const at = selector.startsWith("@");
+    const kind = at ? (/^@(-?[\w-]+)/.exec(selector)?.[1] ?? "").replace(/^-webkit-/, "") : "";
+    if (at && (/keyframes/i.test(kind) || /^(?:font-face|page|counter-style|property)$/i.test(kind))) out += `${selector}{${chunk.inner}}`;
+    else if (at) out += `${selector}{${scrubEditorBody(chunk.inner, paints, hidden, line)}}`;
+    else out += `${selector}{${scrubEditorBody(chunk.inner, paints || editorClassPaints(selector), hidden, editorLineSelector(selector))}}`;
+  }
+  return out.replace(/;\s*$/g, "").trim();
+}
+
+function partitionCssBody(body: string): Array<{ kind: "decl"; text: string } | { kind: "block"; selector: string; inner: string } | { kind: "raw"; text: string }> {
+  const chunks: Array<{ kind: "decl"; text: string } | { kind: "block"; selector: string; inner: string } | { kind: "raw"; text: string }> = [];
   let decl = "";
   let i = 0;
   let quote = "";
@@ -12971,20 +13151,18 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>): st
     if (ch === "{" && paren === 0) {
       const selector = decl.trim();
       const close = matchingBrace(body, i);
-      if (close < 0) return `${out}${body.slice(i)}`;
-      const inner = body.slice(i + 1, close);
-      const at = selector.startsWith("@");
-      const kind = at ? (/^@(-?[\w-]+)/.exec(selector)?.[1] ?? "").replace(/^-webkit-/, "") : "";
-      if (at && (/keyframes/i.test(kind) || /^(?:font-face|page|counter-style|property)$/i.test(kind))) out += `${selector}{${inner}}`;
-      else if (at) out += `${selector}{${scrubEditorBody(inner, paints, hidden)}}`;
-      else out += `${selector}{${scrubEditorBody(inner, paints || editorClassPaints(selector), hidden)}}`;
+      if (close < 0) {
+        chunks.push({ kind: "raw", text: body.slice(i) });
+        return chunks;
+      }
+      chunks.push({ kind: "block", selector, inner: body.slice(i + 1, close) });
       decl = "";
       i = close + 1;
       continue;
     }
     if (ch === ";" && paren === 0) {
       const part = decl.trim();
-      if (part && !(paints && editorDeclDrops(part, hidden))) out += `${part}; `;
+      if (part) chunks.push({ kind: "decl", text: part });
       decl = "";
       i += 1;
       continue;
@@ -12993,8 +13171,8 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>): st
     i += 1;
   }
   const tail = decl.trim();
-  if (tail && !(paints && editorDeclDrops(tail, hidden))) out += tail;
-  return out.replace(/;\s*$/g, "").trim();
+  if (tail) chunks.push({ kind: "decl", text: tail });
+  return chunks;
 }
 
 function scrubEditorFace(css: string, hidden: Set<string>): string {

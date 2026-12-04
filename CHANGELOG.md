@@ -1,3 +1,22 @@
+# Quire 1.9.105 — The first screen still has the writing
+
+Released 4 December 2026.
+
+1.9.104 still let a length it already drops be written as a mix of pixels and viewport units inside a multiply or a divide, or as progress() of those lengths. calc(min(21vw, 270px) * 1) is 268.8px. calc(300px * progress(21px, 0px, 21vw)) is about 23px. calc(300px * 21px / 21vw) is that same clip. progress() past either end is 0 or 1, the way this desk's browser clamps it. An absolute left of -89.6px is the same park as -7vw. The editor line, including one written inside @media, is the open line. Scored again on the same desk. A rule that still shows the writing stays. 22vw, 22cqw, 38cqw, 281px, and 300px still leave a scrap of page. -6.25vw and -80px still leave a letter of fox. scaleY(0.55) stays. scaleY(0.5) on the editor line still reads. font-size 8px stays. A class hook stays. Colour stays.
+
+- **A mixed length inside a multiply or a divide can no longer hide 21vw.** `calc(min(21vw, 270px) * 1)`, `calc(round(nearest, 21vw, 1px) * 1)`, `calc(1px * tan(atan2(21vw, 1px)))`, `calc(300px * 21px / 21vw)`, and `calc(21vw / 1px * 1px)` are dropped on a clipped line that does not wrap. `calc(min(22vw, 300px) * 1)` and `calc(22vw / 1px * 1px)` still show the sentence. A width that is only a number, `calc(21px / 21vw)`, stays unread. A class hook stays. Colour stays.
+- **progress() of two lengths can no longer hide that window.** `calc(300px * progress(21px, 0px, 21vw))` and `calc(300px * progress(21px, 0px, 270px))` are dropped. A progress past the end is clamped, so `calc(100px * progress(300px, 0px, 100px))` is 100px and is dropped. `progress(281px, 0px, 300px)` and `progress(22vw, 0px, 22vw)` still show the sentence. `scaleY(progress(9px, 0px, 9vw))` and `scaleY(progress(-1, 0, 1))` are dropped. `scaleY(0.55)` and `scaleY(progress(2, 0, 1))` stay. A hairline `calc(8px * progress(7px, 0px, 1vw))` is dropped. `8px` stays. `translate: calc(1px * progress(-7vw, 0px, 1px))` is 0 on this desk and stays. A class hook stays. Colour stays.
+- **An absolute left of -89.6px can no longer stand in for -7vw.** `left: -89.6px` and `left: calc(1px * tan(atan2(-7vw, 1px)))` are dropped. `-80px` and `-6.25vw` still leave a letter. `translate: -89.6px` is dropped. `-80px` and `-6.25vw` stay. A class hook stays.
+- **A container query on the desk can no longer hide the line.** `21cqw` when `html` is the container, `36cqw` when `.quire-doc` is, and `33cqw` when `.paper-sheet` is, including `calc(min(21cqw, 270px) * 1)`, are dropped. `22cqw` and `38cqw` still show the sentence. A class hook stays.
+- **The editor line is the open line.** `.quire-doc p`, `.tiptap p`, and `.paper-body p` drop a nowrap width of `280px` or `21vw`, including that width beside or inside `@media`. `281px` and `22vw` stay. `padding-left: 4.8in` on that clipped line is dropped. `display: none` on `.quire-doc p` stays. `scaleY(0.5)`, a nowrap indent of `60%`, and one `36%` grid track on that line still show the sentence. `.quire-doc { width: 200px }` stays. A class hook stays. Colour stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
+
 # Quire 1.9.104 — The first screen still has the writing
 
 Released 3 December 2026.
