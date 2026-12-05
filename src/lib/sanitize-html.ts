@@ -3557,7 +3557,7 @@ function glyphSpanMisses(pts: [number, number][]): boolean {
   return false;
 }
 
-type HideVars = Set<string> & { clips?: Set<string>; masks?: Set<string>; defined?: Map<string, string>; perspectives?: number[]; htmlPaintZero?: boolean; bodyPaintZero?: boolean; contentsPaintZero?: boolean; htmlMaskZero?: boolean; bodyMaskZero?: boolean; contentsMaskZero?: boolean; blockPair?: boolean; inlinePair?: boolean; trackPair?: boolean; strokeWide?: boolean; strokeLight?: boolean; strokePair?: boolean; decorStrike?: boolean; decorThick?: boolean; decorLight?: boolean; decorPair?: boolean; containerBlock?: boolean; containerInline?: boolean; containerInlinePx?: number | null; containerBlockPx?: number | null; frameClipPx?: number | null };
+type HideVars = Set<string> & { clips?: Set<string>; masks?: Set<string>; defined?: Map<string, string>; perspectives?: number[]; boxPerspectives?: number[]; htmlPaintZero?: boolean; bodyPaintZero?: boolean; contentsPaintZero?: boolean; htmlMaskZero?: boolean; bodyMaskZero?: boolean; contentsMaskZero?: boolean; blockPair?: boolean; inlinePair?: boolean; trackPair?: boolean; strokeWide?: boolean; strokeLight?: boolean; strokePair?: boolean; decorStrike?: boolean; decorThick?: boolean; decorLight?: boolean; decorPair?: boolean; containerBlock?: boolean; containerInline?: boolean; containerInlinePx?: number | null; containerBlockPx?: number | null; frameClipPx?: number | null };
 
 
 function lengthPx(token: string): number | null {
@@ -13296,21 +13296,32 @@ function boxFilterHides(val: string): boolean {
   });
 }
 
-function boxTransformHides(val: string): boolean {
-  for (const call of namedFunctionCalls(val, ["scale3d", "scalex", "scaley", "scale", "translate3d", "translatex", "translatey", "translate"])) {
+function boxTransformHides(val: string, hidden: Set<string>): boolean {
+  for (const call of namedFunctionCalls(val, ["scale3d", "scalex", "scaley", "scale", "translate3d", "translatex", "translatey", "translate", "skewx", "skewy", "skew"])) {
     if (call.name === "scale" || call.name === "scale3d" || call.name === "scalex" || call.name === "scaley") {
       const nums = splitArgs(call.inner).map((part) => scaleNumber(part.trim()));
-      if (call.name === "scaley" || call.name === "scalex") {
+      if (call.name === "scaley") {
+        const n = nums[0];
+        if (n != null && (Math.abs(n) < 0.2 || Math.abs(n) >= 1.11)) return true;
+      } else if (call.name === "scalex") {
         const n = nums[0];
         if (n != null && Math.abs(n) < 0.2) return true;
-      } else if (nums.some((n) => n != null && Math.abs(n) < 0.2)) return true;
+      } else {
+        if (nums.some((n) => n != null && Math.abs(n) < 0.2)) return true;
+        const y = nums.length > 1 ? nums[1] : nums[0];
+        if (y != null && Math.abs(y) >= 1.11) return true;
+      }
+    } else if (call.name === "skewx" || call.name === "skewy" || call.name === "skew") {
+      if (splitArgs(call.inner).some((arg) => boxSkewAngle(arg, hidden))) return true;
     } else {
       const args = splitArgs(call.inner).flatMap((part) => splitTopWords(part)).filter(Boolean);
+      const x = call.name === "translatex" ? args[0] : call.name === "translate" || call.name === "translate3d" ? args[0] : undefined;
       const y = call.name === "translatey" ? args[0] : call.name === "translate" || call.name === "translate3d" ? args[1] : undefined;
+      if (x && (boxShiftInline(x) || boxXPast(x))) return true;
       if (y && boxShiftOff(y)) return true;
     }
   }
-  return false;
+  return boxMatrixHides(val, hidden) || boxTransformPerspective(val, hidden);
 }
 
 function boxPercentOff(token: string): boolean {
@@ -13395,12 +13406,180 @@ function declBlockGone(part: string): boolean {
   if (!token || /^(?:auto|none|min-content|max-content|fit-content)$/i.test(token)) return false;
   if (hidesAsZero(token)) return true;
   const px = lengthDeskPx(token) ?? viewportDeskPx(token);
-  return px != null && px >= 0 && px <= 1;
+  return px != null && px >= 0 && px < 1;
 }
 
 function declOverflowClips(part: string): boolean {
   const piece = pieceProp(part);
   return Boolean(piece && /^(?:overflow|overflow-y|overflow-block)$/.test(piece.prop) && /\b(?:hidden|clip)\b/i.test(piece.val));
+}
+
+/** 112px still wraps the sentence onto this screen. 116px takes page. off. */
+function boxFaceHuge(raw: string): boolean {
+  const px = mathFacePx(raw.replace(/!important/gi, "").trim());
+  return px != null && px >= 116;
+}
+
+function fontBoxHuge(raw: string): boolean {
+  const value = raw.replace(/!important/gi, "").trim();
+  if (!value || FONT_SYS.test(value)) return false;
+  for (const word of splitTopWords(value)) {
+    const head = (word.split("/")[0] ?? "").trim();
+    if (!head || FONT_SKIP.test(head) || /^[1-9]00$/.test(head) || /(?:deg|turn|grad|rad)$/i.test(head)) continue;
+    if (FONT_ABS.test(head)) return false;
+    return boxFaceHuge(head);
+  }
+  return false;
+}
+
+/** -1em of word-spacing still shows the sentence. -1.2em piles the words. The writing face is 18px. */
+function boxWordStack(raw: string): boolean {
+  const px = writingFacePx(raw);
+  return px != null && px <= -21;
+}
+
+/** 470px still leaves page. 490px takes it off. -360px is already a full shift. */
+function boxXPast(token: string): boolean {
+  const px = boxLengthPx(token);
+  return px != null && px >= 490;
+}
+
+/** skewX(40deg) blanks the sheet. skewX(30deg) still leaves page. */
+function boxSkewAngle(token: string, hidden: Set<string>): boolean {
+  const deg = angleDegrees(token, hidden);
+  if (deg == null) return false;
+  const m = ((deg % 180) + 180) % 180;
+  const acute = Math.min(m, 180 - m);
+  return acute >= 40;
+}
+
+/** perspective(40px) in front of rotateX(30deg) blanks the sheet. perspective(400px) rotateX(20deg) still reads. rotateX(60deg) with no short perspective still reads. */
+function boxPerspectiveFlat(dist: number, deg: number): boolean {
+  const m360 = ((deg % 360) + 360) % 360;
+  const fromFlat = Math.min(m360, Math.abs(m360 - 180), 360 - m360);
+  if (dist <= 80 && fromFlat >= 30) return true;
+  return dist <= 220 && fromFlat >= 45;
+}
+
+function boxTransformPerspective(val: string, hidden: Set<string>): boolean {
+  const found = namedFunctionCalls(val, ["perspective", "rotatex", "rotatey"]);
+  let own: number | null = null;
+  let turned = false;
+  for (const call of found) {
+    if (call.name === "perspective") {
+      if (turned) continue;
+      const token = (splitArgs(call.inner)[0] ?? "").trim();
+      const px = lengthPx(token) ?? lengthDeskPx(token) ?? viewportDeskPx(token);
+      if (px != null && px >= 0) own = px;
+      continue;
+    }
+    turned = true;
+    const dists = own != null ? [own] : ((hidden as HideVars).boxPerspectives ?? []);
+    for (const arg of splitArgs(call.inner)) {
+      const deg = angleDegrees(arg.trim(), hidden);
+      if (deg == null) continue;
+      if (dists.some((dist) => boxPerspectiveFlat(dist, deg))) return true;
+    }
+  }
+  return false;
+}
+
+/** A matrix that parks, turns, or grows the box is the same hide as the transform it writes. A skew is not a scale. */
+function boxMatrixHides(val: string, hidden: Set<string>): boolean {
+  return namedFunctionCalls(val, ["matrix3d", "matrix"]).some((call) => {
+    const nums = splitArgs(call.inner).map((arg) => coeffOf(arg, hidden));
+    let a: number | null = null;
+    let b: number | null = null;
+    let c: number | null = null;
+    let d: number | null = null;
+    let tx: number | null = null;
+    let ty: number | null = null;
+    if (call.name === "matrix") {
+      if (nums.length < 6) return false;
+      [a, b, c, d, tx, ty] = [nums[0] ?? null, nums[1] ?? null, nums[2] ?? null, nums[3] ?? null, nums[4] ?? null, nums[5] ?? null];
+    } else {
+      if (nums.length < 16) return false;
+      [a, b, c, d, tx, ty] = [nums[0] ?? null, nums[1] ?? null, nums[4] ?? null, nums[5] ?? null, nums[12] ?? null, nums[13] ?? null];
+    }
+    if (tx != null && (tx <= -360 || tx >= 490)) return true;
+    if (ty != null && (ty <= -60 || ty >= 760)) return true;
+    if (a == null || b == null || c == null || d == null) return false;
+    const hx = Math.hypot(a, b);
+    const hy = Math.hypot(c, d);
+    const dot = a * c + b * d;
+    const ortho = hx < 1e-6 || hy < 1e-6 || Math.abs(dot) <= 1e-2 * hx * hy;
+    if (ortho) {
+      if (hy >= 1.11) return true;
+      const tilt = Math.abs((Math.atan2(b, a) * 180) / Math.PI);
+      const acute = Math.min(tilt, Math.abs(180 - tilt));
+      return acute >= 65;
+    }
+    const cross = a * d - b * c;
+    const between = Math.abs((Math.atan2(cross, dot) * 180) / Math.PI);
+    return Math.abs(between - 90) >= 40 - 1e-6;
+  });
+}
+
+function sheetMinCollapsed(decls: string[]): boolean {
+  return decls.some((part) => {
+    const piece = pieceProp(part);
+    if (!piece || !/^(?:min-height|min-block-size)$/.test(piece.prop)) return false;
+    const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+    if (!token) return false;
+    if (hidesAsZero(token)) return true;
+    const px = lengthDeskPx(token) ?? viewportDeskPx(token);
+    return px != null && px <= 48;
+  });
+}
+
+function declSheetShort(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece || !/^(?:height|max-height|block-size|max-block-size)$/.test(piece.prop)) return false;
+  const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+  if (!token || /^(?:auto|none|min-content|max-content|fit-content)$/i.test(token)) return false;
+  if (hidesAsZero(token)) return true;
+  const px = lengthDeskPx(token) ?? viewportDeskPx(token);
+  return px != null && px >= 0 && px <= 48;
+}
+
+function selectorIsSheet(selector: string | null): boolean {
+  return Boolean(selector && /\.(?:paper-sheet|print-sheet)\b/i.test(selector));
+}
+
+/** A no-repeat mask window of 16px or less leaves a speck. A clear gradient is already dropped. */
+function maskWindowDecls(decls: string[]): boolean {
+  let image = false;
+  let norepeat = false;
+  let small = false;
+  for (const part of decls) {
+    const piece = pieceProp(part);
+    if (!piece) continue;
+    if ((piece.prop === "mask-image" || piece.prop === "-webkit-mask-image") && !/^\s*none\s*$/i.test(piece.val.replace(/!important/gi, ""))) image = true;
+    if ((piece.prop === "mask-repeat" || piece.prop === "-webkit-mask-repeat") && /\bno-repeat\b/i.test(piece.val)) norepeat = true;
+    if (piece.prop === "mask-size" || piece.prop === "-webkit-mask-size") {
+      const lens = splitTopWords(piece.val.replace(/!important/gi, ""))
+        .map((token) => boxLengthPx(token))
+        .filter((n): n is number => n != null);
+      if (lens.length === 1) small = lens[0] >= 0 && lens[0] <= 16;
+      else if (lens.length >= 2) small = (lens[0] ?? 0) >= 0 && (lens[0] ?? 0) <= 16 && (lens[1] ?? 0) >= 0 && (lens[1] ?? 0) <= 16;
+    }
+  }
+  return image && norepeat && small;
+}
+
+function collectEditorBoxPerspectives(css: string): number[] {
+  const found: number[] = [];
+  eachCssRule(css, (selector, body) => {
+    if (!editorBoxSelector(selector)) return;
+    for (const part of splitCssDeclarations(body)) {
+      const piece = pieceProp(part.trim());
+      if (!piece || piece.prop !== "perspective") continue;
+      const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+      const px = lengthPx(token) ?? lengthDeskPx(token) ?? viewportDeskPx(token);
+      if (px != null && px >= 0) found.push(px);
+    }
+  });
+  return found;
 }
 
 /** The box around the open line. display, width, and clip-path stay. opacity 0.12 stays. scaleY(0.5) stays. zoom 0.2 stays. */
@@ -13417,8 +13596,19 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
       return editorSurfaceColorHides(raw);
     });
   }
-  if (prop === "font-size") return ink && valueCanHide(piece.val, hidden, (raw) => faceResolvesTiny(raw) || hidesAsZero(raw));
-  if (prop === "font") return ink && withOpenLine(() => valueCanHide(piece.val, hidden, fontShorthandHides));
+  if (prop === "font-size") return ink && valueCanHide(piece.val, hidden, (raw) => faceResolvesTiny(raw) || hidesAsZero(raw) || boxFaceHuge(raw));
+  if (prop === "font") return ink && withOpenLine(() => valueCanHide(piece.val, hidden, (raw) => fontShorthandHides(raw) || fontBoxHuge(raw)));
+  if (prop === "letter-spacing") return valueCanHide(piece.val, hidden, (raw) => spacingHides(raw, hidden, 6, 0.3) || letterSpreadHides(raw));
+  if (prop === "word-spacing") return valueCanHide(piece.val, hidden, (raw) => spacingHides(raw, hidden, 20) || wordSpreadHides(raw) || boxWordStack(raw));
+  if (prop === "text-indent") {
+    return valueCanHide(piece.val, hidden, (raw) => {
+      const token = (splitTopWords(raw.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+      const face = writingFacePx(token);
+      if (face != null && face <= -90) return true;
+      const px = boxLengthPx(token);
+      return px != null && px <= -90;
+    });
+  }
   if (prop === "opacity") {
     return valueCanHide(piece.val, hidden, (raw) => {
       const n = filterAmount(raw.replace(/!important/gi, "").trim());
@@ -13428,17 +13618,29 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   if (prop === "visibility") return valueCanHide(piece.val, hidden, (raw) => /\b(?:hidden|collapse)\b/i.test(raw));
   if (prop === "content-visibility") return valueCanHide(piece.val, hidden, (raw) => /\bhidden\b/i.test(raw));
   if (prop === "filter" || prop === "-webkit-filter") return boxFilterHides(piece.val) || boxFilterExtra(piece.val, hidden, ink);
-  if (prop === "zoom" || prop === "scale") {
+  if (prop === "zoom") {
     return splitScaleParts(piece.val.replace(/!important/gi, "")).some((arg) => valueCanHide(arg, hidden, (raw) => {
       const n = scaleNumber(raw);
       return n != null && Math.abs(n) < 0.2;
     }));
   }
-  if (prop === "transform" || prop === "-webkit-transform") return boxTransformHides(piece.val) || boxAxisHides(piece.val, hidden, ink) || matrixFlattens(piece.val, hidden) || (ink && withOpenLine(() => transformAxisHides(piece.val, hidden)));
+  if (prop === "scale") {
+    const parts = splitScaleParts(piece.val.replace(/!important/gi, ""));
+    if (parts.some((arg) => valueCanHide(arg, hidden, (raw) => {
+      const n = scaleNumber(raw);
+      return n != null && Math.abs(n) < 0.2;
+    }))) return true;
+    const yToken = parts.length > 1 ? parts[1] : parts[0];
+    return Boolean(yToken && valueCanHide(yToken, hidden, (raw) => {
+      const n = scaleNumber(raw);
+      return n != null && Math.abs(n) >= 1.11;
+    }));
+  }
+  if (prop === "transform" || prop === "-webkit-transform") return boxTransformHides(piece.val, hidden) || boxAxisHides(piece.val, hidden, ink) || matrixFlattens(piece.val, hidden) || (ink && withOpenLine(() => transformAxisHides(piece.val, hidden)));
   if (prop === "rotate") return boxAxisHides(piece.val, hidden, ink) || (ink && withOpenLine(() => rotatePropertyHides(piece.val, hidden)));
   if (prop === "translate") {
     const args = splitTopWords(piece.val.replace(/!important/gi, ""));
-    return Boolean((args[0] && boxShiftInline(args[0])) || (args[1] && boxShiftOff(args[1])));
+    return Boolean((args[0] && (boxShiftInline(args[0]) || boxXPast(args[0]))) || (args[1] && boxShiftOff(args[1])));
   }
   if (prop === "top" || prop === "inset-block-start") {
     const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
@@ -13448,18 +13650,37 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
     const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
     return boxWalkOff(token) || boxShiftOff(token) || boxPercentOff(token);
   }
-  if (prop === "padding-top" || prop === "padding-block-start" || prop === "margin-top" || prop === "margin-block-start") {
+  if (prop === "padding-top" || prop === "padding-block-start") {
     const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
     return boxWalkOff(token) || boxPercentOff(token);
   }
+  if (prop === "margin-top" || prop === "margin-block-start") {
+    const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
+    const px = boxLengthPx(token);
+    return boxWalkOff(token) || boxPercentOff(token) || (px != null && px <= -56);
+  }
+  if (prop === "right" || prop === "inset-inline-end") {
+    const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
+    const px = boxLengthPx(token);
+    return boxShiftInline(token) || (px != null && px >= 360);
+  }
   if (prop === "left" || prop === "inset-inline-start" || prop === "margin-left" || prop === "margin-inline-start" || prop === "padding-left" || prop === "padding-inline-start") {
     const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
+    const px = boxLengthPx(token);
+    if (prop === "margin-left" || prop === "margin-inline-start") return boxShiftInline(token) || (px != null && px >= 740);
+    if (prop === "padding-left" || prop === "padding-inline-start") return boxShiftInline(token) || (px != null && px >= 760);
     return boxShiftInline(token);
   }
-  if (prop === "padding" || prop === "padding-block" || prop === "margin" || prop === "margin-block") {
+  if (prop === "padding" || prop === "padding-block") {
     return boxTokens(piece.val).slice(0, 1).some((token) => boxWalkOff(token) || boxPercentOff(token));
   }
-  if (prop === "mix-blend-mode" && ink) return withOpenLine(() => valueCanHide(piece.val, hidden, blendWashes));
+  if (prop === "margin" || prop === "margin-block") {
+    return boxTokens(piece.val).slice(0, 1).some((token) => {
+      const px = boxLengthPx(token);
+      return boxWalkOff(token) || boxPercentOff(token) || (px != null && px <= -56);
+    });
+  }
+  if (prop === "mix-blend-mode") return valueCanHide(piece.val, hidden, (raw) => /^(?:multiply|darken|color|hue|saturation)$/i.test(raw.replace(/!important/gi, "").trim()));
   if (prop === "mask" || prop === "mask-image" || prop === "-webkit-mask" || prop === "-webkit-mask-image") return maskHides(piece.val, hidden);
   if (prop === "z-index") {
     const n = Number(piece.val.replace(/!important/gi, "").trim());
@@ -13486,6 +13707,8 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
   const keptLine = line && decls.length ? withOpenLine(() => scrubHideBody(decls.join(";"), hidden, anims, [], { body: false, whole: false })) : "";
   const backPair = decls.some((part) => isBackHidden(part)) && decls.some((part) => isBackTurn(part, hidden));
   const clipSize = box && (editorPageClips(selfSel) || decls.some((part) => declOverflowClips(part)));
+  const sheetShort = box && selectorIsSheet(selfSel) && sheetMinCollapsed(decls);
+  const tinyMask = box && maskWindowDecls(decls);
   let out = "";
   let emittedLine = false;
   for (const chunk of chunks) {
@@ -13503,6 +13726,11 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       }
       if (box && backPair && (isBackHidden(chunk.text) || isBackTurn(chunk.text, hidden))) continue;
       if (clipSize && declBlockGone(chunk.text)) continue;
+      if (sheetShort && declSheetShort(chunk.text)) continue;
+      if (tinyMask) {
+        const maskProp = pieceProp(chunk.text);
+        if (maskProp && (maskProp.prop === "mask-image" || maskProp.prop === "-webkit-mask-image")) continue;
+      }
       if (box && editorBoxDeclDrops(chunk.text, hidden, anims, ink)) continue;
       if (!(paints && editorDeclDrops(chunk.text, hidden))) out += `${chunk.text}; `;
       continue;
@@ -13628,6 +13856,7 @@ export function sanitizePluginCss(css: string): string {
   hidden.containerInlinePx = sheetContainerPx(cleaned, "inline");
   hidden.containerBlockPx = sheetContainerPx(cleaned, "block");
   hidden.frameClipPx = frameClipHeight(cleaned);
+  hidden.boxPerspectives = collectEditorBoxPerspectives(cleaned);
   containerBlockOpen = Boolean(hidden.containerBlock);
   containerInlineOpen = Boolean(hidden.containerInline);
   containerInlinePxOpen = hidden.containerInlinePx ?? null;
