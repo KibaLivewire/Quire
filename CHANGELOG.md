@@ -1,3 +1,21 @@
+# Quire 1.9.108 — The first screen still has the writing
+
+Released 5 December 2026.
+
+1.9.107 still let the same desk hide through when it was written on the writing box another way. invert(1) on .quire-doc turned the cream into the sheet. invert(0.85) still reads, and invert(1) on the sheet stays, because the paper turns with the ink. brightness(0.2) and filter:opacity(0.1) blanked the letters. brightness(0.25) and filter:opacity(0.2) still read. A font shorthand of 0, a font-size of 0 through var() or [class*=quire-doc], a nested & of opacity 0, rotateX(90deg), rotate(9deg), a flat matrix, a turned back face, multiply, a mask of nothing, z-index under 0, a translate of -100vi, padding of 100% or more, an inset of -100%, a taken if(media(width > 1px)) of 0, currentcolor when the same add-on paints an ancestor the sheet colour, a zero block on a box the sheet already clips, and a 1.7em ::before band on the open line all took the sentence off. Scored again on the same desk. A rule that still shows the writing stays. opacity 0.12 stays. translate of -55px still reads. -7vw on the box still shows page. 96vh and 700px of padding still show the sentence. zoom 0.2 stays. buttonface stays. #1c1917 stays. display, width, and clip-path on the editor box stay. scaleY(0.5) stays. rotate(8deg) stays. height 0 on .quire-doc alone stays. .note stays. 22vw stays.
+
+- **A filter on the letters can no longer turn them into the sheet.** invert(1) and invert(0.9) on the writing element are dropped. invert(0.85) stays. invert(1) on .paper-sheet stays. brightness under 0.25 is dropped. 0.25 stays. filter:opacity(0.1) is dropped. 0.2 stays. contrast(0) stays. A blur under 6px stays.
+- **A face of 0, written another way, is dropped.** font: 0px Newsreader on .px-1 is dropped. font-size: var(--s) is dropped when --s is 0. [class*=quire-doc] { font-size: 0 } is dropped. A real size stays. #1c1917 stays.
+- **The box can no longer be walked off, flattened, or painted out.** rotateX(90deg), rotate: x 90deg, rotate(9deg), a matrix with no area, and backface-visibility: hidden with rotateY(180deg) are dropped. scaleY(0.5) stays. rotate(8deg) stays. translate of -100vi is dropped. -7vw stays. -55px stays. padding-top and margin-top of 100% or more are dropped. 96vh and 700px stay. inset of -100% is dropped. inset: 0 stays. height 0 on .paper-body, .overflow-hidden, or a box that also clips, is dropped. height 0 on .quire-doc alone stays. mix-blend-mode: multiply, a clear mask, z-index under 0, and an offset-path are dropped. A nested & { opacity: 0 } inside .quire-doc is dropped.
+- **A taken width test on this desk is the value it picks.** if(media(min-width: 10px)) and if(media(width > 1px)) and if(media(1px <= width)) take the first branch. A taken 0 is dropped. if(media(max-width: 0px)) stays unread. currentcolor on the writing is dropped only when the same add-on paints an ancestor #221e1a, canvas, or the same sheet face. currentcolor alone stays. An ancestor colour alone stays.
+- **A short sheet band on the open line is dropped.** .quire-doc p::before with a full-width band of 1.7em in #221e1a loses the paint. 0.8em on a bare line stays. A 2em band on div::after stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.107 — The first screen still has the writing
 
 Released 4 December 2026.

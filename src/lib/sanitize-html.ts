@@ -1782,6 +1782,18 @@ function colorIndexState(inner: string): "yes" | "no" | null {
   return null;
 }
 
+function mediaLimitState(axis: "width" | "height", op: "<" | ">" | "<=" | ">=" | "=", token: string): "yes" | "no" | "maybe" {
+  const raw = token.trim();
+  const px = mediaLengthIsZero(raw) ? 0 : (lengthDeskPx(raw) ?? viewportDeskPx(raw));
+  if (px == null) return "maybe";
+  const actual = axis === "width" ? 1280 : 800;
+  if (op === ">") return actual > px ? "yes" : "no";
+  if (op === ">=") return actual >= px ? "yes" : "no";
+  if (op === "<") return actual < px ? "yes" : "no";
+  if (op === "<=") return actual <= px ? "yes" : "no";
+  return actual === px ? "yes" : "no";
+}
+
 function mediaLeaf(inner: string): "yes" | "no" | "maybe" {
   if (inner === "all" || inner === "scripting:enabled" || inner === "grid:0" || inner === "min-color:0" || inner === "min-color:1" || inner === "color" || inner === "color-gamut:srgb") return "yes";
   if (inner === "scripting:none" || inner === "scripting:initial-only" || inner === "grid:1" || inner === "monochrome") return "no";
@@ -1796,21 +1808,25 @@ function mediaLeaf(inner: string): "yes" | "no" | "maybe" {
   const indexed = colorIndexState(inner);
   if (indexed) return indexed;
   let hit = /^(min-width|min-height):(.+)$/.exec(inner);
-  if (hit) return mediaLengthIsZero(hit[2] ?? "") ? "yes" : "maybe";
+  if (hit) return mediaLimitState(hit[1] === "min-width" ? "width" : "height", ">=", hit[2] ?? "");
   hit = /^(max-width|max-height):(.+)$/.exec(inner);
-  if (hit) return mediaLengthIsZero(hit[2] ?? "") ? "no" : "maybe";
+  if (hit) return mediaLimitState(hit[1] === "max-width" ? "width" : "height", "<=", hit[2] ?? "");
   hit = /^(width|height)>=(.+)$/.exec(inner);
-  if (hit) return mediaLengthIsZero(hit[2] ?? "") ? "yes" : "maybe";
+  if (hit) return mediaLimitState(hit[1] === "width" ? "width" : "height", ">=", hit[2] ?? "");
   hit = /^(width|height)<=(.+)$/.exec(inner);
-  if (hit) return mediaLengthIsZero(hit[2] ?? "") ? "no" : "maybe";
+  if (hit) return mediaLimitState(hit[1] === "width" ? "width" : "height", "<=", hit[2] ?? "");
   hit = /^(.+)<=(width|height)$/.exec(inner);
-  if (hit) return mediaLengthIsZero(hit[1] ?? "") ? "yes" : "maybe";
+  if (hit) return mediaLimitState(hit[2] === "width" ? "width" : "height", ">=", hit[1] ?? "");
   hit = /^(.+)>=(width|height)$/.exec(inner);
-  if (hit) return mediaLengthIsZero(hit[1] ?? "") ? "no" : "maybe";
+  if (hit) return mediaLimitState(hit[2] === "width" ? "width" : "height", "<=", hit[1] ?? "");
   hit = /^(width|height)>(.+)$/.exec(inner);
-  if (hit) return mediaLengthIsZero(hit[2] ?? "") ? "yes" : "maybe";
+  if (hit) return mediaLimitState(hit[1] === "width" ? "width" : "height", ">", hit[2] ?? "");
   hit = /^(.+)<(width|height)$/.exec(inner);
-  if (hit) return mediaLengthIsZero(hit[1] ?? "") ? "yes" : "maybe";
+  if (hit) return mediaLimitState(hit[2] === "width" ? "width" : "height", ">", hit[1] ?? "");
+  hit = /^(width|height)<(.+)$/.exec(inner);
+  if (hit) return mediaLimitState(hit[1] === "width" ? "width" : "height", "<", hit[2] ?? "");
+  hit = /^(.+)>(width|height)$/.exec(inner);
+  if (hit) return mediaLimitState(hit[2] === "width" ? "width" : "height", "<", hit[1] ?? "");
   if (/^min-monochrome:0+(?:\.0+)?$/.test(inner) || /^max-monochrome:0+(?:\.0+)?$/.test(inner)) return "yes";
   if (/^min-monochrome:[1-9]/.test(inner)) return "no";
   if (/^color>=1$/.test(inner) || /^color>0+$/.test(inner) || /^1<=color$/.test(inner) || /^0+<color$/.test(inner)) return "yes";
@@ -5713,6 +5729,7 @@ let schemeLightOpen = false;
 let activeSchemeTarget = false;
 /** Custom properties for the sheet being scrubbed. A taken if(style()) uses this when the length reader was not handed the set. */
 let activeDefined: Map<string, string> | undefined;
+let pluginSheetInk = false;
 /** True when the add-on itself positions a box. A percent band then belongs to that box. Otherwise it belongs to the sheet. */
 let bandPositioned = false;
 
@@ -7563,8 +7580,11 @@ function paintShiftDrops(parts: string[], hidden: Set<string>): (part: string) =
     }
     return axisTokens(piece.prop, piece.val, "v").some((token) =>
       valueCanHide(token, hidden, (raw) => {
-        const px = lengthDeskPx(raw.replace(/!important/gi, "").trim());
-        return px != null && px <= -36;
+        const plain = raw.replace(/!important/gi, "").trim();
+        if (boxPercentOff(plain)) return true;
+        const px = lengthDeskPx(plain) ?? viewportDeskPx(plain);
+        // -36px walks the line off. -32px still shows it. 760px and a full-size percent do too. 85vh still reads.
+        return px != null && (px <= -36 || px >= 760);
       }),
     ) || axisTokens(piece.prop, piece.val, "h").some((token) =>
       valueCanHide(token, hidden, (raw) => {
@@ -13184,14 +13204,33 @@ function editorBoxSelector(selector: string): boolean {
 }
 
 /** Colour and face on the writing element. An ancestor class inherits under .quire-doc, so it is not this. */
+function compoundIsWritingInk(compound: string): boolean {
+  const text = compound.toLowerCase();
+  if (!text || /(?:^|[^\w-])(?:p|h1|h2|h3|li|blockquote|pre|td|th)(?![\w-])/i.test(text)) return false;
+  const names = ["quire-doc", "tiptap", "prosemirror", "min-h-full", "px-1", "pb-6", "focus:outline-none"];
+  for (const hit of text.matchAll(/\.((?:\\.|[\w-])+)/g)) {
+    const name = (hit[1] ?? "").replace(/\\(.)/g, "$1");
+    if (names.includes(name)) return true;
+  }
+  for (const hit of text.matchAll(/\[\s*class\s*([~|^$*]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+))\s*(?:[is]\s*)?\]/g)) {
+    const op = hit[1] ?? "";
+    const value = (hit[2] ?? hit[3] ?? hit[4] ?? "").trim().toLowerCase();
+    if (!value) continue;
+    if (value.split(/\s+/).some((token) => names.includes(token))) return true;
+    if (op === "*=" || op === "^=" || op === "$=" || op === "|=") {
+      if (names.some((name) => (op === "*=" ? name.includes(value) || value.includes(name) : op === "$=" ? name.endsWith(value) : name.startsWith(value)))) return true;
+    }
+  }
+  return false;
+}
+
 function editorInkSelector(selector: string): boolean {
   if (!selector || selector.includes("::")) return false;
   return splitSelectorList(selector).some((part) => {
     const text = part.trim().replace(/:not\((?:[^()]|\([^()]*\))*\)/gi, " ");
     const steps = splitCombinators(text.replace(/\s+/g, " "));
     const last = steps[steps.length - 1]?.compound ?? "";
-    if (!last || /(?:^|[^\w-])(?:p|h1|h2|h3|li|blockquote|pre|td|th)(?![\w-])/i.test(last)) return false;
-    return /\.(?:quire-doc|tiptap|prosemirror|min-h-full|px-1|pb-6)\b/i.test(last);
+    return compoundIsWritingInk(last);
   });
 }
 
@@ -13274,6 +13313,96 @@ function boxTransformHides(val: string): boolean {
   return false;
 }
 
+function boxPercentOff(token: string): boolean {
+  const pct = /^([+-]?\d+(?:\.\d+)?)%$/.exec(token.replace(/!important/gi, "").replace(/\s+/g, ""));
+  if (!pct?.[1]) return false;
+  const n = Number(pct[1]);
+  return Number.isFinite(n) && (n >= 100 || n <= -100);
+}
+
+/** -7vw still shows the line. A shift of the whole line, or of the whole screen, does not. */
+function boxShiftInline(token: string): boolean {
+  const px = boxLengthPx(token);
+  if (px != null && (px <= -360 || px >= 1100)) return true;
+  return boxPercentOff(token);
+}
+
+function withPageBox<T>(run: () => T): T {
+  const prevPage = activePage;
+  const prevPaint = activePaint;
+  const prevStar = activeStar;
+  const prevRepeat = activeRepeat;
+  const prevRoot = activeRoot;
+  const prevHtml = activeHtml;
+  activePage = true;
+  activePaint = false;
+  activeStar = false;
+  activeRepeat = false;
+  activeRoot = false;
+  activeHtml = false;
+  try {
+    return run();
+  } finally {
+    activePage = prevPage;
+    activePaint = prevPaint;
+    activeStar = prevStar;
+    activeRepeat = prevRepeat;
+    activeRoot = prevRoot;
+    activeHtml = prevHtml;
+  }
+}
+
+/** invert near 1 on the letters turns the cream into the sheet. invert(0.85) still reads. invert(1) on the sheet stays, because the paper turns with the ink. brightness(0.2) blanks the letters. brightness(0.25) still reads. filter:opacity(0.1) blanks them. filter:opacity(0.2) still reads. */
+function boxFilterExtra(val: string, hidden: Set<string>, ink: boolean): boolean {
+  void hidden;
+  if (!ink) return false;
+  if (functionCallsNamed(val, ["invert"]).some((inner) => {
+    const amount = filterAmount((splitArgs(inner)[0] ?? inner).replace(/!important/gi, "").trim());
+    return amount != null && amount >= 0.9;
+  })) return true;
+  if (functionCallsNamed(val, ["brightness"]).some((inner) => {
+    const amount = filterAmount((splitArgs(inner)[0] ?? inner).replace(/!important/gi, "").trim());
+    return amount != null && amount > 0 && amount < 0.25;
+  })) return true;
+  return functionCallsNamed(val, ["opacity"]).some((inner) => {
+    const amount = filterAmount((splitArgs(inner)[0] ?? inner).replace(/!important/gi, "").trim());
+    return amount != null && amount >= 0 && amount <= 0.1;
+  });
+}
+
+function boxAxisHides(val: string, hidden: Set<string>, ink: boolean): boolean {
+  const run = () => {
+    if (namedFunctionCalls(val, ["rotatex", "rotatey"]).some((call) => splitArgs(call.inner).some((arg) => angleIsEdge(arg, hidden) || (ink ? paintRotateFlattens(arg, hidden) : pageRotateFlattens(arg, hidden))))) return true;
+    const parts = rotatePropertyParts(val);
+    if (parts.length === 2) {
+      const axis = (parts[0] ?? "").toLowerCase();
+      const angle = parts[1] ?? "";
+      if ((axis === "x" || axis === "y") && (angleIsEdge(angle, hidden) || (ink ? paintRotateFlattens(angle, hidden) : pageRotateFlattens(angle, hidden)))) return true;
+    }
+    return false;
+  };
+  return ink ? withOpenLine(run) : withPageBox(run);
+}
+
+function editorPageClips(selector: string | null): boolean {
+  return Boolean(selector && /\.(?:paper-body|paper-sheet|print-sheet|quire-shell|quire-page|page-frame|overflow-hidden)\b/i.test(selector));
+}
+
+function declBlockGone(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece || !/^(?:height|max-height|block-size|max-block-size)$/.test(piece.prop)) return false;
+  const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+  if (!token || /^(?:auto|none|min-content|max-content|fit-content)$/i.test(token)) return false;
+  if (hidesAsZero(token)) return true;
+  const px = lengthDeskPx(token) ?? viewportDeskPx(token);
+  return px != null && px >= 0 && px <= 1;
+}
+
+function declOverflowClips(part: string): boolean {
+  const piece = pieceProp(part);
+  return Boolean(piece && /^(?:overflow|overflow-y|overflow-block)$/.test(piece.prop) && /\b(?:hidden|clip)\b/i.test(piece.val));
+}
+
 /** The box around the open line. display, width, and clip-path stay. opacity 0.12 stays. scaleY(0.5) stays. zoom 0.2 stays. */
 function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string>, ink: boolean): boolean {
   const piece = pieceProp(part);
@@ -13281,8 +13410,15 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   const prop = piece.prop;
   if (prop === "display" || prop === "pointer-events" || prop === "clip-path" || prop === "-webkit-clip-path" || INLINE_SLIVER.has(prop) || prop === "min-width" || prop === "min-inline-size") return false;
   if (declarationUsesHidingAnim(part, anims)) return true;
-  if (prop === "color" || prop === "-webkit-text-fill-color" || prop === "text-fill-color") return ink && valueCanHide(piece.val, hidden, editorSurfaceColorHides);
-  if (prop === "font-size") return ink && faceResolvesTiny(piece.val);
+  if (prop === "color" || prop === "-webkit-text-fill-color" || prop === "text-fill-color") {
+    return ink && valueCanHide(piece.val, hidden, (raw) => {
+      const plain = raw.replace(/!important/gi, "").trim();
+      if (pluginSheetInk && /^(?:currentcolor|inherit)$/i.test(plain)) return true;
+      return editorSurfaceColorHides(raw);
+    });
+  }
+  if (prop === "font-size") return ink && valueCanHide(piece.val, hidden, (raw) => faceResolvesTiny(raw) || hidesAsZero(raw));
+  if (prop === "font") return ink && withOpenLine(() => valueCanHide(piece.val, hidden, fontShorthandHides));
   if (prop === "opacity") {
     return valueCanHide(piece.val, hidden, (raw) => {
       const n = filterAmount(raw.replace(/!important/gi, "").trim());
@@ -13291,24 +13427,49 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   }
   if (prop === "visibility") return valueCanHide(piece.val, hidden, (raw) => /\b(?:hidden|collapse)\b/i.test(raw));
   if (prop === "content-visibility") return valueCanHide(piece.val, hidden, (raw) => /\bhidden\b/i.test(raw));
-  if (prop === "filter" || prop === "-webkit-filter") return boxFilterHides(piece.val);
+  if (prop === "filter" || prop === "-webkit-filter") return boxFilterHides(piece.val) || boxFilterExtra(piece.val, hidden, ink);
   if (prop === "zoom" || prop === "scale") {
     return splitScaleParts(piece.val.replace(/!important/gi, "")).some((arg) => valueCanHide(arg, hidden, (raw) => {
       const n = scaleNumber(raw);
       return n != null && Math.abs(n) < 0.2;
     }));
   }
-  if (prop === "transform" || prop === "-webkit-transform") return boxTransformHides(piece.val);
+  if (prop === "transform" || prop === "-webkit-transform") return boxTransformHides(piece.val) || boxAxisHides(piece.val, hidden, ink) || matrixFlattens(piece.val, hidden) || (ink && withOpenLine(() => transformAxisHides(piece.val, hidden)));
+  if (prop === "rotate") return boxAxisHides(piece.val, hidden, ink) || (ink && withOpenLine(() => rotatePropertyHides(piece.val, hidden)));
   if (prop === "translate") {
     const args = splitTopWords(piece.val.replace(/!important/gi, ""));
-    return Boolean(args[1] && boxShiftOff(args[1]));
+    return Boolean((args[0] && boxShiftInline(args[0])) || (args[1] && boxShiftOff(args[1])));
+  }
+  if (prop === "top" || prop === "inset-block-start") {
+    const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
+    return boxWalkOff(token) || boxShiftOff(token) || boxPercentOff(token);
+  }
+  if (prop === "inset" || prop === "inset-block") {
+    const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
+    return boxWalkOff(token) || boxShiftOff(token) || boxPercentOff(token);
   }
   if (prop === "padding-top" || prop === "padding-block-start" || prop === "margin-top" || prop === "margin-block-start") {
     const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
-    return boxWalkOff(token);
+    return boxWalkOff(token) || boxPercentOff(token);
+  }
+  if (prop === "left" || prop === "inset-inline-start" || prop === "margin-left" || prop === "margin-inline-start" || prop === "padding-left" || prop === "padding-inline-start") {
+    const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
+    return boxShiftInline(token);
   }
   if (prop === "padding" || prop === "padding-block" || prop === "margin" || prop === "margin-block") {
-    return boxTokens(piece.val).slice(0, 1).some((token) => boxWalkOff(token));
+    return boxTokens(piece.val).slice(0, 1).some((token) => boxWalkOff(token) || boxPercentOff(token));
+  }
+  if (prop === "mix-blend-mode" && ink) return withOpenLine(() => valueCanHide(piece.val, hidden, blendWashes));
+  if (prop === "mask" || prop === "mask-image" || prop === "-webkit-mask" || prop === "-webkit-mask-image") return maskHides(piece.val, hidden);
+  if (prop === "z-index") {
+    const n = Number(piece.val.replace(/!important/gi, "").trim());
+    return Number.isFinite(n) && n < 0;
+  }
+  if (prop === "offset-path") return piece.val.replace(/!important/gi, "").trim().toLowerCase() !== "none";
+  if (prop === "offset") {
+    const tight = piece.val.replace(/!important/gi, "").trim().toLowerCase();
+    if (tight === "none" || tight === "auto") return false;
+    return /\b(?:path|ray|url|shape|border-box|content-box|padding-box|fill-box|stroke-box|view-box|margin-box)\b/.test(tight);
   }
   return false;
 }
@@ -13319,10 +13480,12 @@ function selectorOpensLine(selector: string): boolean {
   return splitCombinators(plain.replace(/\s+/g, " ")).some((step) => compoundHasEditorClass(step.compound));
 }
 
-function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, line = false, fromBox = false, box = false, ink = false, anims: Set<string> = new Set()): string {
+function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, line = false, fromBox = false, box = false, ink = false, anims: Set<string> = new Set(), parentSel: string | null = null, selfSel: string | null = null): string {
   const chunks = partitionCssBody(body);
   const decls = chunks.filter((chunk): chunk is { kind: "decl"; text: string } => chunk.kind === "decl").map((chunk) => chunk.text);
   const keptLine = line && decls.length ? withOpenLine(() => scrubHideBody(decls.join(";"), hidden, anims, [], { body: false, whole: false })) : "";
+  const backPair = decls.some((part) => isBackHidden(part)) && decls.some((part) => isBackTurn(part, hidden));
+  const clipSize = box && (editorPageClips(selfSel) || decls.some((part) => declOverflowClips(part)));
   let out = "";
   let emittedLine = false;
   for (const chunk of chunks) {
@@ -13338,6 +13501,8 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
         }
         continue;
       }
+      if (box && backPair && (isBackHidden(chunk.text) || isBackTurn(chunk.text, hidden))) continue;
+      if (clipSize && declBlockGone(chunk.text)) continue;
       if (box && editorBoxDeclDrops(chunk.text, hidden, anims, ink)) continue;
       if (!(paints && editorDeclDrops(chunk.text, hidden))) out += `${chunk.text}; `;
       continue;
@@ -13346,16 +13511,18 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
     const at = selector.startsWith("@");
     const kind = at ? (/^@(-?[\w-]+)/.exec(selector)?.[1] ?? "").replace(/^-webkit-/, "") : "";
     if (at && (/keyframes/i.test(kind) || /^(?:font-face|page|counter-style|property)$/i.test(kind))) out += `${selector}{${chunk.inner}}`;
-    else if (at) out += `${selector}{${scrubEditorBody(chunk.inner, paints, hidden, line, fromBox, box, ink, anims)}}`;
-    else if (editorCoverSelector(selector) && !chunk.inner.includes("{")) {
+    else if (at) out += `${selector}{${scrubEditorBody(chunk.inner, paints, hidden, line, fromBox, box, ink, anims, parentSel, selfSel)}}`;
+    else if (editorCoverSelector(rewriteAmp(selector, parentSel)) && !chunk.inner.includes("{")) {
       let next = chunk.inner;
-      if (pseudoCovers(next, hidden) || pseudoInsetCovers(next, hidden) || pseudoBandCovers(next) || pseudoGlyphCover(next)) next = scrubPseudoCover(next);
+      if (pseudoCovers(next, hidden) || pseudoInsetCovers(next, hidden) || pseudoBandCovers(next) || pseudoBandCovers(next, 24) || pseudoGlyphCover(next)) next = scrubPseudoCover(next);
       out += `${selector}{${next}}`;
     } else {
-      const opens = selectorOpensLine(selector);
-      const childLine = editorLineSelector(selector) || (fromBox && bareWritingSelector(selector));
-      const childBox = !childLine && editorBoxSelector(selector);
-      out += `${selector}{${scrubEditorBody(chunk.inner, paints || editorClassPaints(selector), hidden, childLine, fromBox || opens, childBox, editorInkSelector(selector), anims)}}`;
+      const resolved = parentSel && selector.includes("&") ? rewriteAmp(selector, parentSel) : selector;
+      const opens = selectorOpensLine(resolved);
+      const childLine = editorLineSelector(resolved) || (fromBox && bareWritingSelector(resolved));
+      const childBox = !childLine && editorBoxSelector(resolved);
+      const childInk = editorInkSelector(resolved);
+      out += `${selector}{${scrubEditorBody(chunk.inner, paints || editorClassPaints(resolved), hidden, childLine, fromBox || opens, childBox, childInk, anims, resolved, resolved)}}`;
     }
   }
   return out.replace(/;\s*$/g, "").trim();
@@ -13430,6 +13597,20 @@ function scrubEditorFace(css: string, hidden: Set<string>): string {
   return scrubEditorBody(css, false, hidden, false, false, false, false, hidingKeyframeNames(css, hidden));
 }
 
+/** An ancestor painted the sheet colour. currentcolor on the writing then becomes that sheet. The writing's own colour is not this. */
+function collectPluginSheetInk(css: string) {
+  pluginSheetInk = false;
+  eachCssRule(css, (selector, body) => {
+    if (editorInkSelector(selector)) return;
+    const ancestor = editorBoxSelector(selector) || /(?:^|[^\w-])(?:body|html)(?![\w-])/i.test(selector);
+    if (!ancestor) return;
+    for (const part of splitCssDeclarations(body)) {
+      const piece = pieceProp(part.trim());
+      if (piece?.prop === "color" && editorSurfaceColorHides(piece.val)) pluginSheetInk = true;
+    }
+  });
+}
+
 /** Add-on CSS can restyle the desk. It cannot pull a remote sheet or image, or hide the desk. */
 export function sanitizePluginCss(css: string): string {
   const readable = stripCssComments(decodeCssEscapes(stripCssComments(css), false));
@@ -13453,6 +13634,7 @@ export function sanitizePluginCss(css: string): string {
   containerBlockPxOpen = hidden.containerBlockPx ?? null;
   const prevDefined = activeDefined;
   activeDefined = hidden.defined;
+  collectPluginSheetInk(cleaned);
   try {
     return scrubEditorFace(scrubSplitPairs(scrubDeskHide(scrubTinyFaces(cleaned, hidden), hidden), hidden), hidden);
   } finally {
