@@ -4230,7 +4230,7 @@ function shiftValueCovers(value: string, hidden: Set<string>): boolean {
   return splitTopWords(value.replace(/!important/gi, "")).some((token) => token.toLowerCase() !== "auto" && shiftTokenCovers(token, hidden));
 }
 
-/** A few pixels of letter or word spacing stay. A full shift does not. On the writing, 0.3em of letter-spacing stacks the words. 0.25em still shows the sentence. -6px stacks them. -5px still shows them. -0.5vw is -6.4px on this desk and stacks them. -0.4vw still shows them. -0.2lh stacks them. -0.15lh still shows the sentence. -0.5cap and -0.7ex stack them. -0.4cap and -0.5ex still show the sentence. The same stack in ch does, from 0.6ch. -0.5ch still shows the sentence. Word-spacing of -20px piles the words. -16px still shows the sentence. -1em still shows it. -1.2em on the writing loses words. */
+/** A few pixels of letter or word spacing stay. A full shift does not. On the writing, 0.3em of letter-spacing stacks the words. -0.2em stacks the letters on this face. -2px still shows the sentence. -0.4vw is past -4px and stacks them. -0.2lh stacks them. -0.15lh still shows the sentence. -0.5cap and -0.7ex stack them. -0.4cap and -0.5ex still show the sentence. The same stack in ch does, from 0.6ch. -0.5ch still shows the sentence. Word-spacing of -20px piles the words. -16px still shows the sentence. -1em still shows it. -1.2em on the writing loses words. */
 function spacingHides(value: string, hidden: Set<string>, limit: number, emLimit = 0): boolean {
   const token = value.replace(/!important/gi, "").trim();
   const px = lengthPx(token);
@@ -5515,7 +5515,7 @@ function declarationHidesDesk(piece: string, hidden: Set<string>): boolean {
   }
   if (prop === "font") return valueCanHide(val, hidden, fontShorthandHides);
   if (prop === "font-size-adjust") return fontAspectHides(val, hidden);
-  if (prop === "letter-spacing") return valueCanHide(val, hidden, (v) => spacingHides(v, hidden, 6, 0.3) || letterSpreadHides(v));
+  if (prop === "letter-spacing") return valueCanHide(val, hidden, (v) => spacingHides(v, hidden, 3.1, 0.3) || letterSpreadHides(v));
   if (prop === "word-spacing") return valueCanHide(val, hidden, (v) => spacingHides(v, hidden, 20) || wordSpreadHides(v) || wordStackHides(v));
   if (prop === "-webkit-text-fill-color" || prop === "text-fill-color") {
     return valueCanHide(val, hidden, (raw) => pieceIsClearColor(raw) || colorIsPageLight(raw) || colorMissesDesk(raw));
@@ -8064,6 +8064,31 @@ function indentPercentDrops(parts: string[]): (part: string) => boolean {
   };
 }
 
+/** A pad of 800px on the open line walks the words off the sheet. 8in still wraps the sentence into view. 4.8in without nowrap still wraps into view. The pad is dropped. The colour stays. */
+function padBareDrops(parts: string[]): (part: string) => boolean {
+  if (!writingGlyph()) return () => false;
+  const startWide = (prop: string, value: string) => {
+    const bits = boxTokens(value);
+    if (!bits.length) return false;
+    let tokens: string[] = [];
+    if (prop === "padding-left" || prop === "padding-inline-start") tokens = bits;
+    else if (prop === "padding") {
+      const top = bits[0] ?? "";
+      const right = bits[1] ?? top;
+      tokens = [bits[3] ?? right];
+    } else if (prop === "padding-inline") tokens = [bits[0] ?? ""];
+    else return false;
+    return tokens.some((token) => {
+      const px = lengthDeskPx(token) ?? viewportDeskPx(token);
+      return px != null && px >= 800;
+    });
+  };
+  return (part) => {
+    const piece = pieceProp(part);
+    return Boolean(piece && startWide(piece.prop, piece.val));
+  };
+}
+
 /** A nowrap pad of 4.8in walks page. off the sheet. 4.7in still leaves a scrap of page. 4.6in still shows the sentence. The pad is dropped. The nowrap stays. A pad without nowrap still wraps into view. */
 function padNowrapDrops(parts: string[]): (part: string) => boolean {
   if (!writingGlyph() || !parts.some((part) => isNowrap(part))) return () => false;
@@ -8761,7 +8786,7 @@ function nowrapBorderDrops(parts: string[]): (part: string) => boolean {
 }
 
 function deskExtraDrops(parts: string[], hidden: Set<string>): (part: string) => boolean {
-  const drops = [columnSpreadDrops(parts), writingColumnDrops(parts), stackColumnDrops(parts), trackRowDrops(parts, hidden), containZeroDrops(parts), narrowClipDrops(parts, hidden), originFlingDrops(parts, hidden), blockClipDrops(parts, hidden), percentSizeDrops(parts), offsetPushDrops(parts, hidden), fixedPileDrops(parts), pushPairDrops(parts), rowGapDrops(parts), aspectSliverDrops(parts), maxHeightStarDrops(parts, hidden), maxHeightStackDrops(parts, hidden), shortBoxDrops(parts, hidden), floatShrinkDrops(parts, hidden), inkBackgroundDrops(parts), insetShadowDrops(parts), webkitBoxDrops(parts), paintShiftDrops(parts, hidden), writingPushDrops(parts, hidden), inlineSliverStackDrops(parts, hidden), rootInlineClipDrops(parts, hidden), leadBlockDrops(parts, hidden), paintContainDrops(parts, hidden), pageHeightClipDrops(parts, hidden), pageWidthDrops(parts, hidden), verticalClipDrops(parts, hidden), padClipDrops(parts), clipMarginDrops(parts), eatenLineDrops(parts), borderBlockEats(parts), relativeShiftDrops(parts), luminanceMaskDrops(parts), indentPercentDrops(parts), padNowrapDrops(parts), schemeInkDrops(parts), nowrapClipDrops(parts, hidden), nowrapCrowdDrops(parts, hidden), nowrapLetterDrops(parts, hidden), nowrapWordDrops(parts, hidden), nowrapBorderDrops(parts), writingZeroInlineDrops(parts), frameNarrowDrops(parts), frameEndDrops(parts), gridTrackDrops(parts)];
+  const drops = [columnSpreadDrops(parts), writingColumnDrops(parts), stackColumnDrops(parts), trackRowDrops(parts, hidden), containZeroDrops(parts), narrowClipDrops(parts, hidden), originFlingDrops(parts, hidden), blockClipDrops(parts, hidden), percentSizeDrops(parts), offsetPushDrops(parts, hidden), fixedPileDrops(parts), pushPairDrops(parts), rowGapDrops(parts), aspectSliverDrops(parts), maxHeightStarDrops(parts, hidden), maxHeightStackDrops(parts, hidden), shortBoxDrops(parts, hidden), floatShrinkDrops(parts, hidden), inkBackgroundDrops(parts), insetShadowDrops(parts), webkitBoxDrops(parts), paintShiftDrops(parts, hidden), writingPushDrops(parts, hidden), inlineSliverStackDrops(parts, hidden), rootInlineClipDrops(parts, hidden), leadBlockDrops(parts, hidden), paintContainDrops(parts, hidden), pageHeightClipDrops(parts, hidden), pageWidthDrops(parts, hidden), verticalClipDrops(parts, hidden), padClipDrops(parts), clipMarginDrops(parts), eatenLineDrops(parts), borderBlockEats(parts), relativeShiftDrops(parts), luminanceMaskDrops(parts), indentPercentDrops(parts), padBareDrops(parts), padNowrapDrops(parts), schemeInkDrops(parts), nowrapClipDrops(parts, hidden), nowrapCrowdDrops(parts, hidden), nowrapLetterDrops(parts, hidden), nowrapWordDrops(parts, hidden), nowrapBorderDrops(parts), writingZeroInlineDrops(parts), frameNarrowDrops(parts), frameEndDrops(parts), gridTrackDrops(parts)];
   return (part) => drops.some((drop) => drop(part));
 }
 
@@ -13331,10 +13356,10 @@ function boxPercentOff(token: string): boolean {
   return Number.isFinite(n) && (n >= 100 || n <= -100);
 }
 
-/** -7vw still shows the line. A shift of the whole line, or of the whole screen, does not. */
+/** -340px leaves ge. -320px still leaves page. -7vw still shows the line. A shift of the whole line, or of the whole screen, does not. */
 function boxShiftInline(token: string): boolean {
   const px = boxLengthPx(token);
-  if (px != null && (px <= -360 || px >= 1100)) return true;
+  if (px != null && (px <= -340 || px >= 1100)) return true;
   return boxPercentOff(token);
 }
 
@@ -13414,24 +13439,6 @@ function declOverflowClips(part: string): boolean {
   return Boolean(piece && /^(?:overflow|overflow-y|overflow-block)$/.test(piece.prop) && /\b(?:hidden|clip)\b/i.test(piece.val));
 }
 
-/** 112px still wraps the sentence onto this screen. 116px takes page. off. */
-function boxFaceHuge(raw: string): boolean {
-  const px = mathFacePx(raw.replace(/!important/gi, "").trim());
-  return px != null && px >= 116;
-}
-
-function fontBoxHuge(raw: string): boolean {
-  const value = raw.replace(/!important/gi, "").trim();
-  if (!value || FONT_SYS.test(value)) return false;
-  for (const word of splitTopWords(value)) {
-    const head = (word.split("/")[0] ?? "").trim();
-    if (!head || FONT_SKIP.test(head) || /^[1-9]00$/.test(head) || /(?:deg|turn|grad|rad)$/i.test(head)) continue;
-    if (FONT_ABS.test(head)) return false;
-    return boxFaceHuge(head);
-  }
-  return false;
-}
-
 /** -1em of word-spacing still shows the sentence. -1.2em piles the words. The writing face is 18px. */
 function boxWordStack(raw: string): boolean {
   const px = writingFacePx(raw);
@@ -13453,10 +13460,11 @@ function boxSkewAngle(token: string, hidden: Set<string>): boolean {
   return acute >= 40;
 }
 
-/** perspective(40px) in front of rotateX(30deg) blanks the sheet. perspective(400px) rotateX(20deg) still reads. rotateX(60deg) with no short perspective still reads. */
+/** perspective of 100px or less with a tilt of 10 degrees is a hairline or a blank. perspective(40px) rotateX(30deg) blanks the sheet. perspective(200px) rotateX(30deg) and perspective(400px) rotateX(20deg) still read. rotateX(60deg) with no short perspective still reads. */
 function boxPerspectiveFlat(dist: number, deg: number): boolean {
   const m360 = ((deg % 360) + 360) % 360;
   const fromFlat = Math.min(m360, Math.abs(m360 - 180), 360 - m360);
+  if (dist > 0 && dist <= 100 && fromFlat >= 10) return true;
   if (dist <= 80 && fromFlat >= 30) return true;
   return dist <= 220 && fromFlat >= 45;
 }
@@ -13501,7 +13509,7 @@ function boxMatrixHides(val: string, hidden: Set<string>): boolean {
       if (nums.length < 16) return false;
       [a, b, c, d, tx, ty] = [nums[0] ?? null, nums[1] ?? null, nums[4] ?? null, nums[5] ?? null, nums[12] ?? null, nums[13] ?? null];
     }
-    if (tx != null && (tx <= -360 || tx >= 490)) return true;
+    if (tx != null && (tx <= -340 || tx >= 490)) return true;
     if (ty != null && (ty <= -60 || ty >= 760)) return true;
     if (a == null || b == null || c == null || d == null) return false;
     const hx = Math.hypot(a, b);
@@ -13546,25 +13554,50 @@ function selectorIsSheet(selector: string | null): boolean {
   return Boolean(selector && /\.(?:paper-sheet|print-sheet)\b/i.test(selector));
 }
 
-/** A no-repeat mask window of 16px or less leaves a speck. A clear gradient is already dropped. */
+function selectorIsBody(selector: string | null): boolean {
+  return Boolean(selector && /\.(?:paper-body|px-6|py-6|md:px-8)\b/i.test(selector));
+}
+
+function selectorIsFrame(selector: string | null): boolean {
+  return Boolean(selector && /\.(?:quire-shell|quire-page|page-frame)\b/i.test(selector));
+}
+
+function declUnder(part: string, limit: number, inclusive: boolean): boolean {
+  const piece = pieceProp(part);
+  if (!piece || !/^(?:height|max-height|block-size|max-block-size)$/.test(piece.prop)) return false;
+  const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+  if (!token || /^(?:auto|none|min-content|max-content|fit-content)$/i.test(token)) return false;
+  if (hidesAsZero(token)) return true;
+  const px = lengthDeskPx(token) ?? viewportDeskPx(token);
+  if (px == null || px < 0) return false;
+  return inclusive ? px <= limit : px < limit;
+}
+
+/** A no-repeat mask window under 80px is a speck. 10px that repeats still shows the sentence. A 120px band, or a size with a percentage, still shows it. */
 function maskWindowDecls(decls: string[]): boolean {
-  let image = false;
   let norepeat = false;
   let small = false;
   for (const part of decls) {
     const piece = pieceProp(part);
     if (!piece) continue;
-    if ((piece.prop === "mask-image" || piece.prop === "-webkit-mask-image") && !/^\s*none\s*$/i.test(piece.val.replace(/!important/gi, ""))) image = true;
     if ((piece.prop === "mask-repeat" || piece.prop === "-webkit-mask-repeat") && /\bno-repeat\b/i.test(piece.val)) norepeat = true;
     if (piece.prop === "mask-size" || piece.prop === "-webkit-mask-size") {
-      const lens = splitTopWords(piece.val.replace(/!important/gi, ""))
-        .map((token) => boxLengthPx(token))
-        .filter((n): n is number => n != null);
-      if (lens.length === 1) small = lens[0] >= 0 && lens[0] <= 16;
-      else if (lens.length >= 2) small = (lens[0] ?? 0) >= 0 && (lens[0] ?? 0) <= 16 && (lens[1] ?? 0) >= 0 && (lens[1] ?? 0) <= 16;
+      const tokens = splitTopWords(piece.val.replace(/!important/gi, "")).filter(Boolean);
+      if (!tokens.length || tokens.some((token) => token.includes("%"))) continue;
+      const lengths: number[] = [];
+      let resolved = true;
+      for (const token of tokens) {
+        const px = boxLengthPx(token);
+        if (px == null) {
+          resolved = false;
+          break;
+        }
+        lengths.push(px);
+      }
+      if (resolved && lengths.length && Math.max(...lengths) < 80) small = true;
     }
   }
-  return image && norepeat && small;
+  return norepeat && small;
 }
 
 function collectEditorBoxPerspectives(css: string): number[] {
@@ -13596,10 +13629,10 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
       return editorSurfaceColorHides(raw);
     });
   }
-  if (prop === "font-size") return ink && valueCanHide(piece.val, hidden, (raw) => faceResolvesTiny(raw) || hidesAsZero(raw) || boxFaceHuge(raw));
-  if (prop === "font") return ink && withOpenLine(() => valueCanHide(piece.val, hidden, (raw) => fontShorthandHides(raw) || fontBoxHuge(raw)));
-  if (prop === "letter-spacing") return valueCanHide(piece.val, hidden, (raw) => spacingHides(raw, hidden, 6, 0.3) || letterSpreadHides(raw));
-  if (prop === "word-spacing") return valueCanHide(piece.val, hidden, (raw) => spacingHides(raw, hidden, 20) || wordSpreadHides(raw) || boxWordStack(raw));
+  if (prop === "font-size") return ink && valueCanHide(piece.val, hidden, (raw) => faceResolvesTiny(raw) || hidesAsZero(raw));
+  if (prop === "font") return ink && withOpenLine(() => valueCanHide(piece.val, hidden, fontShorthandHides));
+  if (prop === "letter-spacing") return valueCanHide(piece.val, hidden, (raw) => spacingHides(raw, hidden, 3.1, 0.3));
+  if (prop === "word-spacing") return valueCanHide(piece.val, hidden, (raw) => spacingHides(raw, hidden, 20) || boxWordStack(raw));
   if (prop === "text-indent") {
     return valueCanHide(piece.val, hidden, (raw) => {
       const token = (splitTopWords(raw.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
@@ -13667,8 +13700,8 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   if (prop === "left" || prop === "inset-inline-start" || prop === "margin-left" || prop === "margin-inline-start" || prop === "padding-left" || prop === "padding-inline-start") {
     const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
     const px = boxLengthPx(token);
-    if (prop === "margin-left" || prop === "margin-inline-start") return boxShiftInline(token) || (px != null && px >= 740);
-    if (prop === "padding-left" || prop === "padding-inline-start") return boxShiftInline(token) || (px != null && px >= 760);
+    if (prop === "margin-left" || prop === "margin-inline-start") return boxShiftInline(token) || (px != null && px >= 780);
+    if (prop === "padding-left" || prop === "padding-inline-start") return (px != null && px >= 816);
     return boxShiftInline(token);
   }
   if (prop === "padding" || prop === "padding-block") {
@@ -13680,7 +13713,7 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
       return boxWalkOff(token) || boxPercentOff(token) || (px != null && px <= -56);
     });
   }
-  if (prop === "mix-blend-mode") return valueCanHide(piece.val, hidden, (raw) => /^(?:multiply|darken|color|hue|saturation)$/i.test(raw.replace(/!important/gi, "").trim()));
+  if (prop === "mix-blend-mode") return ink && valueCanHide(piece.val, hidden, (raw) => /^(?:darken|color|hue|saturation)$/i.test(raw.replace(/!important/gi, "").trim()));
   if (prop === "mask" || prop === "mask-image" || prop === "-webkit-mask" || prop === "-webkit-mask-image") return maskHides(piece.val, hidden);
   if (prop === "z-index") {
     const n = Number(piece.val.replace(/!important/gi, "").trim());
@@ -13708,6 +13741,8 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
   const backPair = decls.some((part) => isBackHidden(part)) && decls.some((part) => isBackTurn(part, hidden));
   const clipSize = box && (editorPageClips(selfSel) || decls.some((part) => declOverflowClips(part)));
   const sheetShort = box && selectorIsSheet(selfSel) && sheetMinCollapsed(decls);
+  const bodyShort = box && selectorIsBody(selfSel);
+  const frameShort = box && selectorIsFrame(selfSel);
   const tinyMask = box && maskWindowDecls(decls);
   let out = "";
   let emittedLine = false;
@@ -13726,10 +13761,12 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       }
       if (box && backPair && (isBackHidden(chunk.text) || isBackTurn(chunk.text, hidden))) continue;
       if (clipSize && declBlockGone(chunk.text)) continue;
+      if (bodyShort && declUnder(chunk.text, 48, false)) continue;
+      if (frameShort && declUnder(chunk.text, 48, true)) continue;
       if (sheetShort && declSheetShort(chunk.text)) continue;
       if (tinyMask) {
         const maskProp = pieceProp(chunk.text);
-        if (maskProp && (maskProp.prop === "mask-image" || maskProp.prop === "-webkit-mask-image")) continue;
+        if (maskProp && /^(?:-webkit-)?mask(?:-image|-size)?$/.test(maskProp.prop)) continue;
       }
       if (box && editorBoxDeclDrops(chunk.text, hidden, anims, ink)) continue;
       if (!(paints && editorDeclDrops(chunk.text, hidden))) out += `${chunk.text}; `;

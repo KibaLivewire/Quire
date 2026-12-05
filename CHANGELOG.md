@@ -1,3 +1,20 @@
+# Quire 1.9.110 — The first screen still has the writing
+
+Released 5 December 2026.
+
+1.9.109 scored a few rules the wrong way on this desk. Some that still show the sentence were dropped. Some that blank it were kept. Scored again. A rule that still shows the writing stays. multiply on the writing stays. letter-spacing of 3.5em, 60px, and 5vw on the box stays. 1em, 2em, and 3em stay. -2px stays. word-spacing of 18em and 16em stays. font-size 116px and font 116px still show the sentence. 112px and 8px stay. margin-left of 740px and 760px still shows the sentence at the right edge. padding-left of 760px, 800px, and 8in still shows it. rotateX(60deg) stays. perspective(200px) rotateX(30deg) and perspective(400px) rotateX(20deg) stay. scale(1.1) and scaleY(0.5) stay. zoom 0.2 stays. display, width, and clip-path stay. .note stays. Colour stays.
+
+- **A pile of tracking, and a pad that walks the line off, are dropped.** letter-spacing of -0.2em, -0.25em, -5px, and -0.4vw is dropped on the open line and on the writing box. -2px still reads. 3.5em and 60px on the box stay. On the open line, a pad of 800px is dropped. 8in, 6in, and 4.8in without nowrap still wrap into view. Colour stays.
+- **A park of -340px, and a margin or pad past the sheet, are dropped.** translate, left, and a matrix shift of -340px are dropped. -350px is a speck and is dropped. -320px still leaves page. -7vw stays. 470px still leaves pag. 490px stays dropped. margin-left of 780px, 65vw, or -340px is dropped. 760px and 740px stay. padding-left of 816px on the box is dropped. 800px and 8in stay. Colour stays.
+- **A short block, a short tilt, and a speck of a mask are dropped.** max-height of 1px on .paper-body is a letter-top ghost and is dropped. A block under 48px on the body is dropped. 48px stays. max-height of 40px on the shell is dropped. 80px stays. A lone max-height on the sheet stays. perspective(40px) rotateX(10deg) and perspective(100px) rotateX(30deg) are dropped. perspective(200px) rotateX(30deg) stays. A no-repeat mask-size under 80px is dropped. 10px that repeats stays. A band of 100% 120px stays. Colour stays.
+- **A blend that still reads is put back.** multiply on the writing stays. darken, color, hue, and saturation on the writing stay dropped. darken on the sheet stays. screen, difference, and overlay stay. font-size 116px stays. word-spacing of 18em stays.
+
+Windows installer: not rebuilt this pass. The published installer remains Quire-Setup-1.9.16.exe.
+
+Play bundle: unchanged, versionName `1.0.1`, versionCode `2`.
+
+---
+
 # Quire 1.9.109 — The first screen still has the writing
 
 Released 5 December 2026.
