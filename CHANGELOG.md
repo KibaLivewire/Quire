@@ -1,3 +1,17 @@
+# Quire 1.9.113 — The first screen still has the writing
+
+Released 6 December 2026.
+
+The writing is unchanged. The Windows build had made the installer, then thrown it away.
+
+- **The setup program is kept.** On a build machine, the packager was trying to publish by itself and stopped because it had no token. It now packs the installer and stops there. The workflow publishes `Quire-Setup-1.9.113.exe` after that. Colour stays.
+
+Windows installer: the 1.9.111 run built `Quire-Setup-1.9.111.exe` and did not publish it. This version asks the packager not to publish. The newest installer on the releases page remains Quire-Setup-1.9.35.exe until this run publishes 1.9.113.
+
+Play bundle: unchanged, versionName `1.0.2`, versionCode `3` in source. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.112 — The first screen still has the writing
 
 Released 6 December 2026.

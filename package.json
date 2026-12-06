@@ -1,6 +1,6 @@
 {
   "name": "app-builder-workspace",
-  "version": "1.9.112",
+  "version": "1.9.113",
   "description": "A quiet notebook for writing on this device.",
   "author": "KibaLivewire",
   "private": true,
@@ -25,7 +25,7 @@
     "format": "prettier --write .",
     "electron": "electron .",
     "build:desktop": "node scripts/desktop-build.mjs",
-    "dist:win": "npm run build:desktop && electron-builder --win nsis",
+    "dist:win": "npm run build:desktop && electron-builder --win nsis --publish never",
     "build:android": "node scripts/android-build.mjs",
     "android:open": "npx cap open android"
   },
