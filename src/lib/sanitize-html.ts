@@ -8224,6 +8224,7 @@ function mixSchemeBlack(raw: string): boolean {
     whitePct = 50;
   } else if (blackPct == null) blackPct = 100 - (whitePct ?? 0);
   else if (whitePct == null) whitePct = 100 - blackPct;
+  if (whitePct == null || blackPct == null) return false;
   return whitePct <= 10 && blackPct >= 90;
 }
 
@@ -8802,7 +8803,7 @@ function columnLengthTiny(value: string): boolean {
 function columnDrops(parts: string[]): (part: string) => boolean {
   const clip = parts.some((part) => {
     const piece = pieceProp(part);
-    return overflowClips(piece.prop, piece.val) != null;
+    return piece != null && overflowClips(piece.prop, piece.val) != null;
   });
   return (part) => {
     if (!clip) return false;

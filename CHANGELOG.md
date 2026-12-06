@@ -1,3 +1,17 @@
+# Quire 1.9.112 — The first screen still has the writing
+
+Released 6 December 2026.
+
+The writing is unchanged. Typecheck can finish the sanitizer. A missing percentage is not a black mix. A declaration that is not a property is not a clip.
+
+- **Typecheck no longer stops on two nulls in the sanitizer.** A black-and-white mix still drops only when the white is 10% or less and the black is 90% or more. If either percentage is still missing after the fill-in, the mix stays. A column rule only looks at a real property, so a bare word in the same rule cannot throw. Colour stays.
+
+Windows installer: not rebuilt this pass. The 1.9.111 Windows workflow is the one that publishes an installer. Until it finishes, the newest installer on the releases page remains Quire-Setup-1.9.35.exe.
+
+Play bundle: unchanged, versionName `1.0.2`, versionCode `3` in source. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.111 — The first screen still has the writing
 
 Released 6 December 2026.
