@@ -19,8 +19,9 @@ export function readDevice(): DeviceProfile {
   const height = window.innerHeight;
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const native = isNativeApp();
+  const portrait = height >= width;
   let kind: DeviceKind = "desktop";
-  if (width < 768 || (native && width < 840)) kind = "phone";
+  if ((native && portrait) || width < 768 || (native && width < 840)) kind = "phone";
   else if (width < 1100 || (native && width < 1200)) kind = "tablet";
   return {
     kind,
@@ -28,8 +29,20 @@ export function readDevice(): DeviceProfile {
     coarse: coarse || native,
     width,
     height,
-    portrait: height >= width,
+    portrait,
   };
+}
+
+export function applyViewportBox() {
+  if (typeof document === "undefined" || typeof window === "undefined") return;
+  const view = window.visualViewport;
+  const height = Math.round(view?.height || window.innerHeight || 0);
+  const offset = Math.round(Math.max(0, view?.offsetTop || 0));
+  const inset = view ? Math.max(0, Math.round(window.innerHeight - view.height - view.offsetTop)) : 0;
+  const root = document.documentElement;
+  if (height > 0) root.style.setProperty("--app-height", `${height}px`);
+  root.style.setProperty("--app-offset", `${offset}px`);
+  root.style.setProperty("--keyboard-inset", `${inset}px`);
 }
 
 export function applyDevice(profile: DeviceProfile = readDevice()) {
@@ -38,6 +51,7 @@ export function applyDevice(profile: DeviceProfile = readDevice()) {
   root.dataset.device = profile.kind;
   root.dataset.native = profile.native ? "true" : "false";
   root.dataset.orientation = profile.portrait ? "portrait" : "landscape";
+  applyViewportBox();
   return profile;
 }
 

@@ -321,6 +321,47 @@ export function RichEditor({
     };
   }, [pageWidth, pageHeight, prefs.pageOrientation, prefs.spread]);
 
+  useEffect(() => {
+    const device = readDevice();
+    if (!device.native || !device.portrait) return;
+    let frames = 0;
+    let id = 0;
+    const pull = () => {
+      const desk = deskRef.current;
+      const frame = desk?.querySelector(".page-frame");
+      if (!desk || !(frame instanceof HTMLElement)) return;
+      const deskBox = desk.getBoundingClientRect();
+      const frameBox = frame.getBoundingClientRect();
+      if (frameBox.top < deskBox.top) return;
+      desk.scrollTop += frameBox.top - deskBox.top;
+    };
+    const step = () => {
+      pull();
+      frames += 1;
+      if (frames < 4) id = window.requestAnimationFrame(step);
+    };
+    id = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(id);
+  }, [note.id, safeIndex, prefs.pageOrientation]);
+
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const onView = () => {
+      const device = readDevice();
+      if (!device.native || !device.portrait) return;
+      const desk = deskRef.current;
+      const sel = window.getSelection();
+      if (!desk || !sel?.rangeCount) return;
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (rect.bottom === 0 && rect.top === 0) return;
+      const bottom = view.offsetTop + view.height;
+      if (rect.bottom > bottom - 12) desk.scrollTop += rect.bottom - (bottom - 28);
+    };
+    view.addEventListener("resize", onView);
+    return () => view.removeEventListener("resize", onView);
+  }, []);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {editor && !focusMode ? (
@@ -333,7 +374,7 @@ export function RichEditor({
         <div className="h-12 border-b border-rule bg-paper-raised" />
       )}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-      <div ref={deskRef} className="min-h-0 flex-1 overflow-auto">
+      <div ref={deskRef} className="quire-desk min-h-0 w-full flex-1 overflow-y-auto">
         <div
           className="mx-auto flex w-full max-w-full flex-col items-center px-3 pt-4 pb-16 md:px-6 md:pt-5"
           style={{ zoom: (phone ? 1 : fit) * zoom } as React.CSSProperties}

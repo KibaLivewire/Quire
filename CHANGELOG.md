@@ -1,3 +1,17 @@
+# Quire 1.9.114 — The upright page comes up
+
+Released 6 December 2026.
+
+The writing is unchanged. On an Android phone held upright, the letter page was left below the visible window.
+
+- **Portrait brings the page up.** The shell uses the visible window, not a viewport taller than the screen, so the letter can scroll. Opening a page in portrait pulls the sheet to the top of that window. The keyboard follows the caret. A landscape page still fits as before. Colour stays.
+
+Windows installer: not rebuilt this pass. The installer on the releases page stays Quire-Setup-1.9.113.exe.
+
+Play bundle: versionName `1.0.3`, versionCode `4` in source. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.113 — The first screen still has the writing
 
 Released 6 December 2026.

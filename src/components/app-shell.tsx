@@ -15,7 +15,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { startAmbient, stopAmbient, toggleAmbientMute } from "@/lib/ambient";
 import { initNativeShell } from "@/lib/native";
 import { peekBoot } from "@/lib/boot-peek";
-import { applyDevice } from "@/lib/device";
+import { applyDevice, applyViewportBox } from "@/lib/device";
 import { applyTheme } from "@/lib/theme";
 import { stopSharedReading } from "@/components/read-back-chip";
 import { getActiveEditor } from "@/lib/editor-commands";
@@ -31,23 +31,22 @@ export function AppShell() {
     const peek = peekBoot();
     applyTheme(peek.theme, peek.custom ? [peek.custom] : []);
     applyDevice();
-    const onResize = () => applyDevice();
+    applyViewportBox();
+    const onResize = () => {
+      applyDevice();
+      applyViewportBox();
+    };
     window.addEventListener("resize", onResize);
     window.addEventListener("orientationchange", onResize);
     const viewport = window.visualViewport;
-    const onViewport = () => {
-      const view = window.visualViewport;
-      const inset = view ? Math.max(0, window.innerHeight - view.height - view.offsetTop) : 0;
-      document.documentElement.style.setProperty("--keyboard-inset", `${Math.round(inset)}px`);
-    };
-    onViewport();
-    viewport?.addEventListener("resize", onViewport);
-    viewport?.addEventListener("scroll", onViewport);
+    onResize();
+    viewport?.addEventListener("resize", onResize);
+    viewport?.addEventListener("scroll", onResize);
     return () => {
       window.removeEventListener("resize", onResize);
       window.removeEventListener("orientationchange", onResize);
-      viewport?.removeEventListener("resize", onViewport);
-      viewport?.removeEventListener("scroll", onViewport);
+      viewport?.removeEventListener("resize", onResize);
+      viewport?.removeEventListener("scroll", onResize);
     };
   }, []);
 

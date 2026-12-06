@@ -1647,6 +1647,28 @@ html[data-device="phone"] .quire-shell {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+/* The Android window in portrait is shorter than 100dvh once the status
+   bar and keyboard are in place. Size the shell to the visible window and
+   let the letter scroll, instead of leaving the sheet below the fold. */
+html[data-native="true"],
+html[data-native="true"] body {
+  height: var(--app-height, 100%);
+  min-height: 0;
+  overflow: hidden;
+}
+html[data-native="true"] .quire-shell {
+  height: var(--app-height, 100dvh);
+  max-height: var(--app-height, 100dvh);
+  margin-top: var(--app-offset, 0px);
+}
+html[data-native="true"][data-orientation="portrait"] .quire-desk {
+  max-height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior-y: contain;
+}
+
 /* An upright phone is narrower than a letter sheet. Fit the width and
    keep the letter height, so the page scrolls instead of being clipped
    sideways. Rulers stay off on every phone width: a wider phone is still
