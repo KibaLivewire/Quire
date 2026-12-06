@@ -1,3 +1,19 @@
+# Quire 1.9.115 — The first screen still has the writing
+
+Released 6 December 2026.
+
+The writing is unchanged. A pass over the open page found three ways an add-on could still take the sentence off. Rules that still show it stay.
+
+- **display:none on the open page is dropped.** `.quire-doc`, `.quire-doc p`, `.paper-body`, `section.quire-page`, and `div:has(.quire-doc)` no longer keep `display: none`. The sentence stays. `.note`, a title, a button, and `display: flex` stay. Width and clip-path stay.
+- **A margin that walks the line off the sheet is dropped.** `margin-left` and `margin-inline-start` of 785px or more, and 62vw, are dropped on the open line. 780px and 60vw still leave the sentence. `margin-top` of -50px is dropped. -48px still leaves a scrap. The same left margin inside `margin` is dropped. A right or bottom margin stays.
+- **A zero grid row cannot clip the line.** `grid-template-rows: 0fr` on `.quire-doc` stays when the line does not clip. With `overflow: hidden` on the line, the zero row is dropped and the sentence stays. Colour stays.
+
+Windows installer: not rebuilt this pass. The installer on the releases page stays Quire-Setup-1.9.113.exe.
+
+Play bundle: unchanged, versionName `1.0.3`, versionCode `4` in source. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.114 — The upright page comes up
 
 Released 6 December 2026.

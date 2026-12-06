@@ -3557,7 +3557,7 @@ function glyphSpanMisses(pts: [number, number][]): boolean {
   return false;
 }
 
-type HideVars = Set<string> & { clips?: Set<string>; masks?: Set<string>; defined?: Map<string, string>; perspectives?: number[]; boxPerspectives?: number[]; htmlPaintZero?: boolean; bodyPaintZero?: boolean; contentsPaintZero?: boolean; htmlMaskZero?: boolean; bodyMaskZero?: boolean; contentsMaskZero?: boolean; blockPair?: boolean; inlinePair?: boolean; trackPair?: boolean; strokeWide?: boolean; strokeLight?: boolean; strokePair?: boolean; decorStrike?: boolean; decorThick?: boolean; decorLight?: boolean; decorPair?: boolean; containerBlock?: boolean; containerInline?: boolean; containerInlinePx?: number | null; containerBlockPx?: number | null; frameClipPx?: number | null };
+type HideVars = Set<string> & { clips?: Set<string>; masks?: Set<string>; defined?: Map<string, string>; perspectives?: number[]; boxPerspectives?: number[]; htmlPaintZero?: boolean; bodyPaintZero?: boolean; contentsPaintZero?: boolean; htmlMaskZero?: boolean; bodyMaskZero?: boolean; contentsMaskZero?: boolean; blockPair?: boolean; inlinePair?: boolean; trackPair?: boolean; strokeWide?: boolean; strokeLight?: boolean; strokePair?: boolean; decorStrike?: boolean; decorThick?: boolean; decorLight?: boolean; decorPair?: boolean; containerBlock?: boolean; containerInline?: boolean; containerInlinePx?: number | null; containerBlockPx?: number | null; frameClipPx?: number | null; gridRowClip?: boolean };
 
 
 function lengthPx(token: string): number | null {
@@ -5462,7 +5462,8 @@ function declarationHidesDesk(piece: string, hidden: Set<string>): boolean {
   if (!prop || !val) return false;
   if (wholeFunction(val, "if")) return ifCanHide(val, hidden, (branch) => declarationHidesDesk(`${prop}: ${branch}`, hidden));
   if (prop === "all") return valueCanHide(val, hidden, (raw) => /^(?:initial|revert)$/i.test(raw.replace(/!important/gi, "").trim()));
-  if (!activeEditorLine && (prop === "display" || prop === "pointer-events")) return valueCanHide(val, hidden, (v) => /\bnone\b/i.test(v));
+  if (prop === "display") return valueCanHide(val, hidden, (v) => /\bnone\b/i.test(v.replace(/!important/gi, "")));
+  if (!activeEditorLine && prop === "pointer-events") return valueCanHide(val, hidden, (v) => /\bnone\b/i.test(v));
   if (prop === "visibility") return valueCanHide(val, hidden, (v) => /\b(?:hidden|collapse)\b/i.test(v));
   if (prop === "content-visibility") return valueCanHide(val, hidden, (v) => /\bhidden\b/i.test(v) || ((activePaint || activePage) && /\bauto\b/i.test(v)));
   if (activeFrameOnly && activeBorder && (prop === "height" || prop === "max-height" || prop === "block-size" || prop === "max-block-size") && valueCanHide(val, hidden, frameSliver)) return true;
@@ -5579,6 +5580,7 @@ function declarationHidesDesk(piece: string, hidden: Set<string>): boolean {
     });
   }
   if (SHIFT_PROP.has(prop)) {
+    if ((activeEditorLine || writingGlyph()) && lineMarginOff(prop, val, hidden)) return true;
     if (verticalPushHides(prop, val)) return true;
     if (inlineInsetHides(prop, val, hidden)) return true;
     if (paddingViewportHides(prop, val, hidden) || marginViewportHides(prop, val, hidden) || pageMarginWalks(prop, val, hidden) || sidePushHides(prop, val, hidden) || sideLengthHides(prop, val, hidden) || paddingStackLength(prop, val)) return true;
@@ -5715,7 +5717,7 @@ let activeRecipe = false;
 let activeBorder = false;
 /** True only when the rule matches a paragraph on the open page. A heading is taller, and a class is not this. */
 let activeLine = false;
-/** .quire-doc p is that same line, but display:none on it stays, and scaleY(0.5) still reads. */
+/** .quire-doc p is that same line. scaleY(0.5) still reads. display:none on it blanks the sentence. */
 let activeEditorLine = false;
 /** True only when every open-page match is the sheet frame or the recipe box. A bare div also matches those, and 8in on every div is a different rule. */
 let activeFrameOnly = false;
@@ -6435,6 +6437,46 @@ function overflowClips(prop: string, value: string): "both" | "block" | "inline"
   return null;
 }
 
+function rowTrackZero(token: string): boolean {
+  const next = token.replace(/!important/gi, "").trim();
+  if (!next) return false;
+  if (hidesAsZero(next) || /^0+fr$/i.test(next.replace(/\s+/g, ""))) return true;
+  const minmax = /^minmax\(([\s\S]*)\)$/i.exec(next);
+  if (minmax) {
+    const args = splitArgs(minmax[1] ?? "").map((part) => part.trim()).filter(Boolean);
+    return args.length >= 2 && rowTrackZero(args[0] ?? "") && rowTrackZero(args[1] ?? "");
+  }
+  const repeat = /^repeat\(([\s\S]*)\)$/i.exec(next);
+  if (!repeat) return false;
+  const args = splitArgs(repeat[1] ?? "").map((part) => part.trim()).filter(Boolean);
+  const first = splitTopWords(args.slice(1).join(" ")).find(Boolean) ?? "";
+  return Boolean(first && rowTrackZero(first));
+}
+
+function firstRowZero(value: string): boolean {
+  const body = value.replace(/!important/gi, "").trim();
+  const track = splitTopWords(body).find((part) => part && !/^(?:none|auto|subgrid|masonry)$/i.test(part));
+  return Boolean(track && rowTrackZero(track));
+}
+
+/** A zero grid row on the writing box is only a hide when the open line also clips. 0fr on its own still shows the sentence. */
+function editorGridCollapses(css: string): boolean {
+  let zeroRow = false;
+  let lineClip = false;
+  eachCssRule(css, (selector, body) => {
+    const parts = splitCssDeclarations(body)
+      .map((part) => pieceProp(part.trim()))
+      .filter((piece): piece is { prop: string; val: string } => Boolean(piece));
+    if (editorBoxSelector(selector)) {
+      const grid = parts.some((piece) => piece.prop === "display" && /\b(?:inline-)?grid\b/i.test(piece.val));
+      const rows = parts.find((piece) => piece.prop === "grid-template-rows" || piece.prop === "grid-template");
+      if (grid && rows && firstRowZero(rows.val)) zeroRow = true;
+    }
+    if ((editorLineSelector(selector) || coversLine(selector, null)) && parts.some((piece) => overflowClips(piece.prop, piece.val))) lineClip = true;
+  });
+  return zeroRow && lineClip;
+}
+
 function trackTokenSliver(token: string, hidden: Set<string>): boolean {
   return valueCanHide(token, hidden, (raw) => {
     const next = raw.replace(/!important/gi, "").trim();
@@ -6957,6 +6999,27 @@ function paddingStackLength(prop: string, value: string): boolean {
     const px = lengthDeskPx(token.replace(/!important/gi, "").trim());
     return px != null && px >= 96;
   });
+}
+
+/** One line may still shift a little. margin-left of 785px, or 62vw, walks the sentence off the sheet. 780px and 60vw still leave it. margin-top of -50px does the same. -48px still leaves a scrap. */
+function lineMarginOff(prop: string, value: string, hidden: Set<string>): boolean {
+  if (prop !== "margin" && prop !== "margin-left" && prop !== "margin-inline" && prop !== "margin-inline-start" && prop !== "margin-top" && prop !== "margin-block" && prop !== "margin-block-start") return false;
+  const off = (token: string, axis: "h" | "v") =>
+    valueCanHide(token, hidden, (raw) => {
+      const plain = raw.replace(/!important/gi, "").trim();
+      const px = lengthDeskPx(plain);
+      if (axis === "h") {
+        if (px != null && px >= 785) return true;
+        const hit = viewportAmount(plain);
+        return Boolean(hit && (hit.kind === "h" || hit.kind === "either") && hit.n >= 62);
+      }
+      return px != null && px <= -50;
+    });
+  const horizontal = axisTokens(prop, value, "h");
+  const vertical = axisTokens(prop, value, "v");
+  const left = prop === "margin" ? horizontal.slice(-1) : prop === "margin-top" || prop === "margin-block" || prop === "margin-block-start" ? [] : horizontal;
+  const top = prop === "margin" || prop === "margin-block" ? vertical.slice(0, 1) : prop === "margin-left" || prop === "margin-inline" || prop === "margin-inline-start" ? [] : vertical;
+  return left.some((token) => off(token, "h")) || top.some((token) => off(token, "v"));
 }
 
 /** A margin of -24vh on the page walks the first line off the screen. -20vh still shows the sentence. A downward margin through 70vh still shows it. 80vh on a paragraph was already dropped. */
@@ -13621,7 +13684,9 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   const piece = pieceProp(part);
   if (!piece) return false;
   const prop = piece.prop;
-  if (prop === "display" || prop === "pointer-events" || prop === "clip-path" || prop === "-webkit-clip-path" || INLINE_SLIVER.has(prop) || prop === "min-width" || prop === "min-inline-size") return false;
+  if (prop === "pointer-events" || prop === "clip-path" || prop === "-webkit-clip-path" || INLINE_SLIVER.has(prop) || prop === "min-width" || prop === "min-inline-size") return false;
+  if (prop === "display") return valueCanHide(piece.val, hidden, (raw) => /\bnone\b/i.test(raw.replace(/!important/gi, "")));
+  if ((hidden as HideVars).gridRowClip && (prop === "grid-template-rows" || prop === "grid-template") && firstRowZero(piece.val)) return true;
   if (declarationUsesHidingAnim(part, anims)) return true;
   if (prop === "color" || prop === "-webkit-text-fill-color" || prop === "text-fill-color") {
     return ink && valueCanHide(piece.val, hidden, (raw) => {
@@ -13902,6 +13967,7 @@ export function sanitizePluginCss(css: string): string {
   const prevDefined = activeDefined;
   activeDefined = hidden.defined;
   collectPluginSheetInk(cleaned);
+  (hidden as HideVars).gridRowClip = editorGridCollapses(cleaned);
   try {
     return scrubEditorFace(scrubSplitPairs(scrubDeskHide(scrubTinyFaces(cleaned, hidden), hidden), hidden), hidden);
   } finally {

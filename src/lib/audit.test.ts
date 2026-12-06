@@ -2343,7 +2343,7 @@ describe("page styles", () => {
     assert.equal(/height/.test(sanitizePluginCss("section{height:0;overflow:hidden}")), false);
     assert.equal(/background/.test(sanitizePluginCss("section::before{content:'';position:absolute;inset:0;background:#f3eee6;z-index:5}")), false);
     assert.match(sanitizePluginCss("section::before{content:'';position:absolute;inset:0;background:#f3eee6;z-index:5}"), /content/);
-    assert.match(sanitizePluginCss("section.quire-page{display:none}"), /display:\s*none/);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss("section.quire-page{display:none}")), false);
     assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss("section:hover{display:none}")), false);
     assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss("section:focus-within{display:none}")), false);
     assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss(":read-write{display:none}")), false);
@@ -2365,7 +2365,7 @@ describe("page styles", () => {
     assert.match(sanitizePluginCss("div:hover{color:red}"), /red/);
     assert.match(sanitizePluginCss("div:hover{filter:brightness(1.2)}"), /1\.2/);
     assert.equal(/brightness\(1\.25\)/.test(sanitizePluginCss("div:hover{filter:brightness(1.25)}")), false);
-    assert.match(sanitizePluginCss(".quire-doc{display:none}"), /display:\s*none/);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss(".quire-doc{display:none}")), false);
     assert.match(sanitizePluginCss("textarea{display:none}"), /display:\s*none/);
     assert.match(sanitizePluginCss(".note{filter:blur(3px)}"), /blur/);
     assert.equal(/skewX/i.test(sanitizePluginCss("html{transform:skewX(70deg);color:red}")), false);
@@ -2598,11 +2598,11 @@ describe("page styles", () => {
     assert.match(sanitizePluginCss("textarea + div{display:none}"), /display:\s*none/);
     assert.match(sanitizePluginCss("header p{display:none}"), /display:\s*none/);
     assert.match(sanitizePluginCss("textarea{display:none}"), /display:\s*none/);
-    assert.match(sanitizePluginCss("section.quire-page{display:none}"), /display:\s*none/);
-    assert.match(sanitizePluginCss("section.quire-page p{display:none}"), /display:\s*none/);
-    assert.match(sanitizePluginCss(".quire-doc{display:none}"), /display:\s*none/);
-    assert.match(sanitizePluginCss(".quire-doc p{display:none}"), /display:\s*none/);
-    assert.match(sanitizePluginCss("div:has(.quire-doc){display:none}"), /display:\s*none/);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss("section.quire-page{display:none}")), false);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss("section.quire-page p{display:none}")), false);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss(".quire-doc{display:none}")), false);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss(".quire-doc p{display:none}")), false);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss("div:has(.quire-doc){display:none}")), false);
     assert.match(sanitizePluginCss("span{display:none}"), /display:\s*none/);
     assert.match(sanitizePluginCss("span p{display:none}"), /display:\s*none/);
     assert.equal(/font-size/i.test(sanitizePluginCss("p::first-line{font-size:0}")), false);
@@ -2669,7 +2669,7 @@ describe("page styles", () => {
     assert.equal(/translateY/i.test(sanitizePluginCss("section div{transform:translateY(8vh)}")), false);
     assert.match(sanitizePluginCss("section div{transform:translateY(7vh)}"), /7vh/);
     assert.match(sanitizePluginCss("header + div{transform:translateY(10vh)}"), /10vh/);
-    assert.match(sanitizePluginCss(".quire-doc{display:none}"), /display:\s*none/);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss(".quire-doc{display:none}")), false);
     assert.match(sanitizePluginCss("footer{display:none}"), /display:\s*none/);
     assert.equal(/rotateX\(89deg\)/.test(sanitizePluginCss("div{transform:rotateX(89deg)}")), false);
     assert.equal(/rotateX\(68deg\)/.test(sanitizePluginCss("div{transform:rotateX(68deg)}")), false);
@@ -3900,7 +3900,8 @@ describe("page styles", () => {
     assert.match(sanitizePluginCss("p{position:relative;inset-block-start:-55px}"), /-55px/);
     assert.equal(/-56px/.test(sanitizePluginCss("p{position:relative}p{top:-56px;color:red}")), false);
     assert.match(sanitizePluginCss("p{position:relative}p{top:-56px;color:red}"), /relative/);
-    assert.match(sanitizePluginCss("p{margin-top:-70px}"), /-70px/);
+    assert.equal(/margin-top/.test(sanitizePluginCss("p{margin-top:-70px}")), false);
+    assert.match(sanitizePluginCss("p{margin-top:-48px}"), /-48px/);
     assert.equal(/mask-image/.test(sanitizePluginCss("p{mask-mode:luminance;mask-image:linear-gradient(#000,#000);color:red}")), false);
     assert.match(sanitizePluginCss("p{mask-mode:luminance;mask-image:linear-gradient(#000,#000);color:red}"), /luminance/);
     assert.match(sanitizePluginCss("p{mask-mode:luminance;mask-image:linear-gradient(#000,#000);color:red}"), /red/);
@@ -4636,12 +4637,12 @@ describe("page styles", () => {
     assert.equal(/font-size/.test(sanitizePluginCss(".quire-doc{font-size:min(7px, 2rem);color:red}")), false);
     assert.match(sanitizePluginCss(".quire-doc{font-size:8px}"), /8px/);
     assert.match(sanitizePluginCss(".quire-doc{font-size:1.125rem}"), /1\.125rem/);
-    assert.match(sanitizePluginCss(".quire-doc{display:none}"), /none/);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss(".quire-doc{display:none}")), false);
     assert.match(sanitizePluginCss(".quire-doc{width:200px}"), /200px/);
     assert.match(sanitizePluginCss(".quire-doc{clip-path:ellipse(40% 50% at 50% 50%)}"), /ellipse/);
     assert.equal(/#221e1a/i.test(sanitizePluginCss(".paper-body{color:#221e1a}")), false);
     assert.match(sanitizePluginCss(".paper-body{color:#ece6dc}"), /#ece6dc/);
-    assert.match(sanitizePluginCss(".paper-body{display:none}"), /none/);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss(".paper-body{display:none}")), false);
     const hair = sanitizePluginCss("p{font-size:min(7px, 2rem);color:red}");
     assert.equal(/font-size/.test(hair), false);
     assert.match(hair, /red/);
@@ -4952,8 +4953,8 @@ describe("page styles", () => {
     assert.match(sanitizePluginCss(".note p{white-space:nowrap;overflow:hidden;width:270px}"), /270px/);
     assert.match(sanitizePluginCss("p.flex{white-space:nowrap;overflow:hidden;width:270px}"), /270px/);
     assert.equal(/270px/.test(sanitizePluginCss(".quire-page p{white-space:nowrap;overflow:hidden;width:270px;color:red}")), false);
-    assert.match(sanitizePluginCss("section.quire-page{display:none}"), /display:\s*none/);
-    assert.match(sanitizePluginCss("section.quire-page p{display:none}"), /display:\s*none/);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss("section.quire-page{display:none}")), false);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss("section.quire-page p{display:none}")), false);
     assert.equal(/font-size/.test(sanitizePluginCss(".tiptap{font-size:0;color:red}")), false);
     assert.match(sanitizePluginCss(".tiptap{font-size:0;color:red}"), /red/);
     assert.match(sanitizePluginCss(".tiptap{font-size:8px}"), /8px/);
@@ -4961,7 +4962,7 @@ describe("page styles", () => {
     assert.match(sanitizePluginCss(".quire-doc p{white-space:nowrap;overflow:hidden;width:22vw}"), /22vw/);
     assert.match(sanitizePluginCss(".quire-doc{width:200px}"), /200px/);
     assert.match(sanitizePluginCss(".note{white-space:nowrap;overflow:hidden;width:21vw}"), /21vw/);
-    assert.match(sanitizePluginCss(".quire-doc p{display:none}"), /display:\s*none/);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss(".quire-doc p{display:none}")), false);
     assert.match(sanitizePluginCss(".quire-doc p{transform:scaleY(0.5)}"), /0\.5/);
     assert.match(sanitizePluginCss(".quire-doc p{white-space:nowrap;text-indent:60%}"), /60%/);
     assert.match(sanitizePluginCss(".quire-doc p{display:grid;grid-template-columns:36%;overflow:hidden}"), /36%/);
@@ -4993,7 +4994,7 @@ describe("page styles", () => {
     assert.equal(/canvas(?!text)/i.test(sanitizePluginCss(".quire-doc{color:canvas}")), false);
     assert.match(sanitizePluginCss(".quire-doc{color:buttonface}"), /buttonface/i);
     assert.match(sanitizePluginCss(".quire-doc{color:#1c1917}"), /#1c1917/);
-    assert.match(sanitizePluginCss(".quire-doc{display:none}"), /none/);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss(".quire-doc{display:none}")), false);
     assert.match(sanitizePluginCss(".quire-doc{width:200px}"), /200px/);
     assert.match(sanitizePluginCss(".quire-doc{clip-path:inset(100%)}"), /inset/);
     assert.match(sanitizePluginCss(".quire-doc{transform:scaleY(0.5)}"), /0\.5/);
@@ -5075,6 +5076,19 @@ describe("page styles", () => {
     assert.match(sanitizePluginCss(".px-1{font:112px serif}"), /112px/);
     assert.equal(/margin-top/.test(sanitizePluginCss(".quire-doc{margin-top:-56px;color:red}")), false);
     assert.match(sanitizePluginCss(".quire-doc{margin-top:-55px}"), /-55px/);
+    assert.equal(/margin-left/.test(sanitizePluginCss(".quire-doc p{margin-left:785px;color:red}")), false);
+    assert.match(sanitizePluginCss(".quire-doc p{margin-left:780px;color:red}"), /780px/);
+    assert.equal(/margin-left/.test(sanitizePluginCss(".quire-doc p{margin-left:62vw;color:red}")), false);
+    assert.match(sanitizePluginCss(".quire-doc p{margin-left:60vw}"), /60vw/);
+    assert.equal(/margin-inline-start/.test(sanitizePluginCss(".quire-doc p{margin-inline-start:800px;color:red}")), false);
+    assert.equal(/1200px/.test(sanitizePluginCss(".quire-doc p{margin:0 0 0 1200px;color:red}")), false);
+    assert.match(sanitizePluginCss(".quire-doc p{margin:0 0 0 1200px;color:red}"), /red/);
+    assert.equal(/margin-top/.test(sanitizePluginCss(".quire-doc p{margin-top:-50px;color:red}")), false);
+    assert.match(sanitizePluginCss(".quire-doc p{margin-top:-48px}"), /-48px/);
+    assert.equal(/grid-template-rows/.test(sanitizePluginCss(".quire-doc{display:grid;grid-template-rows:0fr}.quire-doc p{overflow:hidden;color:red}")), false);
+    assert.match(sanitizePluginCss(".quire-doc{display:grid;grid-template-rows:0fr}.quire-doc p{overflow:hidden;color:red}"), /red/);
+    assert.match(sanitizePluginCss(".quire-doc{display:grid;grid-template-rows:0fr}"), /0fr/);
+    assert.match(sanitizePluginCss(".note{display:none}"), /display:\s*none/);
     assert.match(sanitizePluginCss(".quire-doc{margin-left:-200px}"), /-200px/);
     assert.equal(/text-indent/.test(sanitizePluginCss(".quire-doc{text-indent:-90px;color:red}")), false);
     assert.match(sanitizePluginCss(".quire-doc{text-indent:-80px}"), /-80px/);
@@ -5129,7 +5143,7 @@ describe("page styles", () => {
     assert.match(sanitizePluginCss(".quire-doc{padding-top:96vh}"), /96vh/);
     assert.match(sanitizePluginCss(".quire-doc{writing-mode:vertical-rl}"), /vertical-rl/);
     assert.match(sanitizePluginCss(".quire-doc{zoom:0.2}"), /0\.2/);
-    assert.match(sanitizePluginCss(".quire-doc{display:none}"), /none/);
+    assert.equal(/display\s*:\s*none/i.test(sanitizePluginCss(".quire-doc{display:none}")), false);
   });
 });
 
