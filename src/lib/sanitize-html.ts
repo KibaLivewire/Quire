@@ -2036,7 +2036,7 @@ function selectorSyntaxOk(sel: string): boolean {
     }
   }
   if (depth !== 0 || bracket !== 0) return false;
-  if (!/^[.#:\[*a-z_]/i.test(sel)) return false;
+  if (!/^[.#:[*a-z_]/i.test(sel)) return false;
   if (/\(\)/.test(sel) || sel.includes(":::") || /:$/.test(sel)) return false;
   if (/::(?!before|after|first-line|first-letter|placeholder|marker|selection|backdrop|cue)/.test(sel)) return false;
   return true;
@@ -2753,7 +2753,7 @@ function stripAcross(xs: { n: number; unit: string }[], ys: { n: number; unit: s
 }
 
 function polygonStrips(inner: string): boolean {
-  let body = inner.trim().replace(/^(?:evenodd|nonzero)\s*,?\s*/i, "");
+  const body = inner.trim().replace(/^(?:evenodd|nonzero)\s*,?\s*/i, "");
   const even = /^\s*evenodd\b/i.test(inner);
   const bits = splitArgs(body).map((part) => part.trim()).filter(Boolean);
   const pts: { x: number; xu: string; y: number; yu: string }[] = [];
@@ -7347,7 +7347,7 @@ function rowGapDrops(parts: string[]): (part: string) => boolean {
   };
 }
 
-function aspectSliverDrops(parts: string[]): (part: string) => boolean {
+function aspectSliverDrops(_parts: string[]): (part: string) => boolean {
   if (!activeStar && !(activeRepeat && activeDivs >= 2)) return () => false;
   return (part) => {
     const piece = pieceProp(part);
@@ -7783,7 +7783,7 @@ function columnLengthPx(value: string): number | null {
 }
 
 /** columns: 160px on every div leaves the sheet off the first screen. 240px still reads. 56px on the writing still splits keeps. 64px shows the words. */
-function stackColumnDrops(parts: string[]): (part: string) => boolean {
+function stackColumnDrops(_parts: string[]): (part: string) => boolean {
   if (!(activeRepeat && activeDivs >= 2)) return () => false;
   return (part) => {
     const piece = pieceProp(part);
@@ -8065,7 +8065,7 @@ function indentPercentDrops(parts: string[]): (part: string) => boolean {
 }
 
 /** A pad of 800px on the open line walks the words off the sheet. 8in still wraps the sentence into view. 4.8in without nowrap still wraps into view. The pad is dropped. The colour stays. */
-function padBareDrops(parts: string[]): (part: string) => boolean {
+function padBareDrops(_parts: string[]): (part: string) => boolean {
   if (!writingGlyph()) return () => false;
   const startWide = (prop: string, value: string) => {
     const bits = boxTokens(value);
@@ -8704,7 +8704,7 @@ function nowrapWordDrops(parts: string[], hidden: Set<string>): (part: string) =
 }
 
 /** A zero inline size on the writing leaves no line. 40px still wraps and reads. The zero size is dropped. */
-function writingZeroInlineDrops(parts: string[]): (part: string) => boolean {
+function writingZeroInlineDrops(_parts: string[]): (part: string) => boolean {
   if (!writingGlyph()) return () => false;
   return (part) => {
     const piece = pieceProp(part);
@@ -8714,7 +8714,7 @@ function writingZeroInlineDrops(parts: string[]): (part: string) => boolean {
 }
 
 /** A recipe or sheet frame narrower than 18px takes page. off. The sheet already clips, so the rule does not have to say overflow. 18px still shows the sentence. 24px stays. The width is dropped. */
-function frameNarrowDrops(parts: string[]): (part: string) => boolean {
+function frameNarrowDrops(_parts: string[]): (part: string) => boolean {
   if (!activeFrameOnly && !activeRecipe && !activeBorder) return () => false;
   return (part) => {
     const piece = pieceProp(part);
@@ -11563,7 +11563,7 @@ function looseSheetSelector(selector: string): boolean {
   return parts.every((part) => {
     if (/::/.test(part)) return false;
     const bare = part.replace(/:not\((?:[^()]|\([^()]*\))*\)/gi, "");
-    if (/[.#\[]/.test(bare)) return false;
+    if (/[.#[]/.test(bare)) return false;
     return true;
   });
 }
@@ -11648,7 +11648,7 @@ function controlFaceSelector(selector: string): boolean {
   return parts.every((part) => {
     if (/::/.test(part)) return false;
     const bare = part.replace(/:not\((?:[^()]|\([^()]*\))*\)/gi, "").trim();
-    if (/[.#\[]/.test(bare)) return false;
+    if (/[.#[]/.test(bare)) return false;
     return /^(?:button|input|select)$/i.test(bare);
   });
 }
@@ -11804,7 +11804,7 @@ function firstLetterSelector(selector: string): boolean {
     const trimmed = part.trim();
     if (!/::first-letter\s*$/i.test(trimmed) && !/(?<!:):first-letter\s*$/i.test(trimmed)) return false;
     const head = trimmed.replace(/::first-letter\s*$/i, "").replace(/:first-letter\s*$/i, "").trim();
-    if (!head || head.includes("::") || /[.#\[]/.test(head)) return false;
+    if (!head || head.includes("::") || /[.#[]/.test(head)) return false;
     if (head === "*" || head === "*|*") return true;
     if (WRITING_TAGS.has(head.toLowerCase())) return true;
     return selectorMatchesDesk(head) || looseSheetSelector(head);
@@ -11903,7 +11903,7 @@ function pseudoOnWriting(selector: string): boolean {
     if (!head || head.includes("::")) return false;
     const wrapped = /^:(?:is|where|matches|-webkit-any)\(([^()]*)\)$/i.exec(head);
     if (wrapped?.[1]) head = wrapped[1].trim();
-    if (!head || /[.#\[]/.test(head) || head.includes("::")) return false;
+    if (!head || /[.#[]/.test(head) || head.includes("::")) return false;
     return /(?:^|[\s>+~])p$/i.test(head);
   });
 }
@@ -12702,7 +12702,7 @@ function containerInlineZeros(body: string): boolean {
 function selectorTargetsOpenPage(selector: string): boolean {
   return splitSelectorList(selector).some((part) => {
     const text = part.trim();
-    if (!text || text.includes("::") || /[.#\[]/.test(text)) return false;
+    if (!text || text.includes("::") || /[.#[]/.test(text)) return false;
     if (/^(?:section|div|html|body|\*)$/i.test(text)) return true;
     return liveHit(text, null).desk;
   });

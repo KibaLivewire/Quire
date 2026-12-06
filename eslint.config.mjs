@@ -49,6 +49,14 @@ export default tseslint.config(
     files: ["electron/**/*.cjs"],
     rules: {
       "@typescript-eslint/no-require-imports": "off",
+      // These patterns reject raw control characters. The escapes are the check.
+      "no-control-regex": "off",
+    },
+  },
+  {
+    files: ["src/lib/sanitize-html.ts", "src/lib/open-url.ts", "src/lib/export-note.ts"],
+    rules: {
+      "no-control-regex": "off",
     },
   },
   // Disable rules that conflict with Prettier formatting.

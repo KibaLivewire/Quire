@@ -39,17 +39,20 @@ The signed file is:
 
 1. Open [Google Play Console](https://play.google.com/console) and create the app.
    The package name must be `com.kibalivewire.quire`. It cannot be changed later.
-2. Play requires a public web page for the privacy policy. The text is
-   [privacy.html](privacy.html) in this repo. Host that file at an `https://` address
-   and paste that address into Play Console. A GitHub source link is not enough.
+2. Play requires a public web page for the privacy policy. It is hosted at
+   <https://kibalivewire.github.io/Quire/privacy.html>. Paste that address into
+   Play Console. The source file is [privacy.html](privacy.html). A link to the
+   file on GitHub is not enough.
 3. Complete **Data safety**: pages stay on the device. The camera is used only
    when inserting a picture. Quill can send a short passage to LanguageTool,
    Datamuse, or Wiktionary when the writer asks. There is no account and no ads.
 4. Finish the store listing, content rating, and target audience.
 5. Create a release (start with **Internal testing**), upload `app-release.aab`,
    and roll it out. The next upload must have a higher `versionCode`.
-   `npm run build:android` keeps the Play build at versionName `1.0.1` and versionCode `2`.
-   The desktop installer is a separate number (`1.9.4`). Do not copy that onto the Play listing.
+   `npm run build:android` stamps versionName `1.0.2` and versionCode `3`.
+   The listing already on Play stays versionName `1.0.1`, versionCode `2`, until
+   that bundle is uploaded. The desktop installer is a separate number. Do not
+   copy the desktop number onto the Play listing.
 
 ## Phone notes
 

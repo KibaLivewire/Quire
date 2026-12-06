@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { applyDevice, pageFitScale, readDevice } from "@/lib/device";
 import { editorExtensions } from "@/lib/editor-extensions";
 import { collectImageFiles, insertImages } from "@/lib/image";
-import { isHttpUrl, isOpenableUrl, openExternal } from "@/lib/desktop";
+import { isOpenableUrl, openExternal } from "@/lib/desktop";
 import { copyEditorSelection, pasteEditor, registerEditorCommands, setActiveEditor } from "@/lib/editor-commands";
 import { isPageEmpty, notePages, splitOverflow } from "@/lib/pages";
 import { pageMetaAt, recipeBorder, recipeLabel } from "@/lib/recipes";

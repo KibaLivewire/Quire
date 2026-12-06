@@ -1,3 +1,20 @@
+# Quire 1.9.111 — The first screen still has the writing
+
+Released 6 December 2026.
+
+The writing is unchanged. The desk rules from 1.9.110 stay. This pass clears the leftover process notes. A control character is still rejected in a link, a file name, and a picture address. An argument a drop-check never reads is not a hide.
+
+- **Lint is quiet on the checks that were already intentional.** The patterns that reject a raw control character stay, and lint no longer calls them a mistake. Five drop-checks that never read their argument list no longer warn. An unused link import is gone. Colour stays.
+- **The next Play upload has a higher version code.** `npm run build:android` stamps versionName `1.0.2` and versionCode `3`. The listing already on Play stays versionName `1.0.1`, versionCode `2`, until that bundle is uploaded. The desktop number is not copied onto the Play listing.
+- **The privacy policy already has a public address.** https://kibalivewire.github.io/Quire/privacy.html. A link to the file on GitHub is not that page. The page was already there.
+- **A Windows installer can be built from the repository.** Actions has a Windows installer workflow. It publishes `Quire-Setup-1.9.111.exe` only if the build produces the file. The newest installer already on the releases page is `Quire-Setup-1.9.35.exe`, not `Quire-Setup-1.9.16.exe`.
+
+Windows installer: not built in this sandbox. The newest published installer remains Quire-Setup-1.9.35.exe until the Windows workflow publishes 1.9.111.
+
+Play bundle: source is versionName `1.0.2`, versionCode `3`. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.110 — The first screen still has the writing
 
 Released 5 December 2026.
