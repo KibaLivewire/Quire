@@ -13239,7 +13239,7 @@ function withOpenLine<T>(run: () => T): T {
   }
 }
 
-/** The editor class is not in the desk tree, so a sheet colour or a hairline face on it still paints the writing. #1c1917 stays. A real size stays. display, width, and clip-path stay. */
+/** The editor class paints the open page. A sheet colour or a hairline face on it still paints the writing. #1c1917 stays. A real size stays. display:none does not. A clip that still shows the line stays. */
 function editorClassPaints(selector: string): boolean {
   return splitSelectorList(selector).some((part) => {
     const text = part.trim();
@@ -13503,6 +13503,32 @@ function declOverflowClips(part: string): boolean {
   return Boolean(piece && /^(?:overflow|overflow-y|overflow-block)$/.test(piece.prop) && /\b(?:hidden|clip)\b/i.test(piece.val));
 }
 
+function declOverflowClipsInline(part: string): boolean {
+  const piece = pieceProp(part);
+  return Boolean(piece && /^(?:overflow|overflow-x|overflow-inline)$/.test(piece.prop) && /\b(?:hidden|clip)\b/i.test(piece.val));
+}
+
+function declInlineGone(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece || !/^(?:width|max-width|inline-size|max-inline-size)$/.test(piece.prop)) return false;
+  const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+  if (!token || /^(?:auto|none|min-content|max-content|fit-content)$/i.test(token)) return false;
+  if (hidesAsZero(token)) return true;
+  const px = lengthDeskPx(token) ?? viewportDeskPx(token);
+  return px != null && px >= 0 && px < 1;
+}
+
+/** A width under 12px, clipped, is a slit. 16px still wraps a letter. 200px still reads. */
+function declInlineUnder(part: string, limit: number): boolean {
+  const piece = pieceProp(part);
+  if (!piece || !/^(?:width|max-width|inline-size|max-inline-size)$/.test(piece.prop)) return false;
+  const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+  if (!token || /^(?:auto|none|min-content|max-content|fit-content)$/i.test(token)) return false;
+  if (hidesAsZero(token)) return true;
+  const px = lengthDeskPx(token) ?? viewportDeskPx(token);
+  return px != null && px >= 0 && px < limit;
+}
+
 /** -1em of word-spacing still shows the sentence. -1.2em piles the words. The writing face is 18px. */
 function boxWordStack(raw: string): boolean {
   const px = writingFacePx(raw);
@@ -13679,14 +13705,23 @@ function collectEditorBoxPerspectives(css: string): number[] {
   return found;
 }
 
-/** The box around the open line. display, width, and clip-path stay. opacity 0.12 stays. scaleY(0.5) stays. zoom 0.2 stays. */
+/** The box around the open line. A width of 200px still shows the line. A width under 12px does not. opacity 0.12 stays. scaleY(0.5) stays. zoom 0.2 stays. display:none does not. A clip that blanks the line does not. contain:strict does not. all:initial does not. */
 function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string>, ink: boolean): boolean {
   const piece = pieceProp(part);
   if (!piece) return false;
   const prop = piece.prop;
-  if (prop === "pointer-events" || prop === "clip-path" || prop === "-webkit-clip-path" || INLINE_SLIVER.has(prop) || prop === "min-width" || prop === "min-inline-size") return false;
+  if (prop === "pointer-events" || INLINE_SLIVER.has(prop) || prop === "min-width" || prop === "min-inline-size") return false;
   if (prop === "display") return valueCanHide(piece.val, hidden, (raw) => /\bnone\b/i.test(raw.replace(/!important/gi, "")));
   if ((hidden as HideVars).gridRowClip && (prop === "grid-template-rows" || prop === "grid-template") && firstRowZero(piece.val)) return true;
+  if (prop === "clip-path" || prop === "-webkit-clip-path") return clipHides(piece.val, hidden);
+  if (prop === "-webkit-text-security" || prop === "text-security") {
+    return valueCanHide(piece.val, hidden, (raw) => /^(?:disc|circle|square)$/i.test(raw.replace(/!important/gi, "").trim()));
+  }
+  if (prop === "all") return valueCanHide(piece.val, hidden, (raw) => /^initial$/i.test(raw.replace(/!important/gi, "").trim()));
+  if (prop === "contain") {
+    const words = piece.val.toLowerCase().replace(/!important/gi, "").split(/[\s,]+/).filter(Boolean);
+    return words.includes("strict") || (words.includes("size") && words.includes("paint"));
+  }
   if (declarationUsesHidingAnim(part, anims)) return true;
   if (prop === "color" || prop === "-webkit-text-fill-color" || prop === "text-fill-color") {
     return ink && valueCanHide(piece.val, hidden, (raw) => {
@@ -13806,6 +13841,9 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
   const keptLine = line && decls.length ? withOpenLine(() => scrubHideBody(decls.join(";"), hidden, anims, [], { body: false, whole: false })) : "";
   const backPair = decls.some((part) => isBackHidden(part)) && decls.some((part) => isBackTurn(part, hidden));
   const clipSize = box && (editorPageClips(selfSel) || decls.some((part) => declOverflowClips(part)));
+  const inlineClip = box && decls.some((part) => declOverflowClipsInline(part));
+  const writingClip = box && ink && decls.some((part) => declOverflowClips(part));
+  const writingInline = box && ink && decls.some((part) => declOverflowClipsInline(part));
   const sheetShort = box && selectorIsSheet(selfSel) && sheetMinCollapsed(decls);
   const bodyShort = box && selectorIsBody(selfSel);
   const frameShort = box && selectorIsFrame(selfSel);
@@ -13827,6 +13865,9 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       }
       if (box && backPair && (isBackHidden(chunk.text) || isBackTurn(chunk.text, hidden))) continue;
       if (clipSize && declBlockGone(chunk.text)) continue;
+      if (inlineClip && declInlineGone(chunk.text)) continue;
+      if (writingClip && declUnder(chunk.text, 36, false)) continue;
+      if (writingInline && declInlineUnder(chunk.text, 12)) continue;
       if (bodyShort && declUnder(chunk.text, 48, false)) continue;
       if (frameShort && declUnder(chunk.text, 48, true)) continue;
       if (sheetShort && declSheetShort(chunk.text)) continue;
@@ -13975,13 +14016,35 @@ export function sanitizePluginCss(css: string): string {
   }
 }
 
+const GENERIC_FACE = new Set([
+  "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "math", "emoji", "fangsong",
+  "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded",
+]);
+
+/** A generic family in @font-face is not a face the page can load. size-adjust on serif does not shrink the line. A named face does. */
+function faceIsGeneric(body: string): boolean {
+  let saw = false;
+  for (const part of splitCssDeclarations(body)) {
+    const piece = pieceProp(part);
+    if (!piece || piece.prop !== "font-family") continue;
+    const names = splitArgs(piece.val.replace(/!important/gi, ""))
+      .map((name) => name.trim().replace(/^["']+|["']+$/g, "").trim().toLowerCase())
+      .filter(Boolean);
+    if (!names.length) continue;
+    saw = true;
+    if (names.some((name) => !GENERIC_FACE.has(name))) return false;
+  }
+  return saw;
+}
+
 function scrubTinyFaceBody(body: string, hidden: Set<string>): string {
-  const desk = faceNamesDesk(body);
+  const generic = faceIsGeneric(body);
   return splitCssDeclarations(body)
     .map((part) => part.trim())
     .filter((part) => {
       const piece = pieceProp(part);
-      return !desk || !piece || piece.prop !== "size-adjust" || !sizeAdjustHides(piece.val, hidden);
+      if (generic) return true;
+      return !piece || piece.prop !== "size-adjust" || !sizeAdjustHides(piece.val, hidden);
     })
     .join("; ");
 }
@@ -14009,19 +14072,7 @@ function fontShorthandHides(raw: string): boolean {
   return false;
 }
 
-function faceNamesDesk(body: string): boolean {
-  for (const part of splitCssDeclarations(body)) {
-    const piece = pieceProp(part);
-    if (!piece || piece.prop !== "font-family") continue;
-    const names = splitArgs(piece.val.replace(/!important/gi, ""))
-      .map((name) => name.trim().replace(/^["']+|["']+$/g, "").trim().toLowerCase())
-      .filter(Boolean);
-    if (names.some((name) => name === "georgia" || name === "newsreader")) return true;
-  }
-  return false;
-}
-
-/** A zero face replaces Newsreader or Georgia for the whole desk. The family stays. The shrink does not. */
+/** A zero size-adjust blanks a named face. A generic serif face does not. The family stays. The shrink does not. */
 function scrubTinyFaces(css: string, hidden: Set<string>): string {
   let out = "";
   let i = 0;

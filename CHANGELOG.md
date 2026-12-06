@@ -1,3 +1,25 @@
+# Quire 1.9.116 — The first screen still has the writing
+
+Released 6 December 2026.
+
+The writing is unchanged. 1.9.115 dropped display:none, a margin that walks the line off, and a zero grid row. Scored again on the dark desk. A rule that still shows the sentence stays.
+
+- **A clip that blanks the line is dropped.** `inset(100%)`, `circle(0)`, and a zero polygon on the writing. An ellipse that still shows the line stays.
+- **A zero width with overflow hidden is dropped.** So is a width under 12px. 16px still wraps a letter. 200px stays.
+- **A height under 36px with overflow hidden is dropped on the writing.** 1px through 32px cut the line off. 36px still reads. A height with no clip stays.
+- **Disc text on the writing is dropped.** `-webkit-text-security:disc` on `.quire-doc`. `none` stays. `.note` stays.
+- **A named face under 30% is dropped.** `size-adjust` on QBlank, Liberation Serif, DejaVu, Georgia, or Newsreader. The family stays. A generic `serif` face does not shrink the line, so that `size-adjust` stays. 30% and 100% stay.
+- **contain:strict on the writing is dropped.** `contain:size paint` is dropped. `contain:size` and `contain:paint` stay.
+- **all:initial on the writing is dropped.** It paints the line black on the dark page. `all:revert` still shows the sentence, so it stays.
+
+Colour stays. zoom 0.2 stays. opacity 0.12 stays. scaleY(0.5) stays. font-size 8px stays. contrast(0) stays.
+
+Windows installer: not rebuilt in this sandbox. The installer on the releases page stays Quire-Setup-1.9.113.exe until the Windows workflow publishes 1.9.116.
+
+Play bundle: unchanged, versionName `1.0.3`, versionCode `4`. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.115 — The first screen still has the writing
 
 Released 6 December 2026.
