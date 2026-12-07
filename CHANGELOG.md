@@ -1,3 +1,20 @@
+# Quire 1.9.117 — The first screen still has the writing
+
+Released 7 December 2026.
+
+The writing is unchanged. 1.9.116 dropped a clip, a slit, disc text, a tiny named face, contain:strict, and all:initial. Scored again on the dark desk. A rule that still shows the sentence stays.
+
+- **A pad that eats the open line is dropped when the line clips.** `padding-left` and `padding-inline-start` of 100%, `calc(100%)`, and 760px, and `padding-inline` of `100% 0`, on `.quire-doc` with `overflow: hidden` or `clip`. 95% and 740px still leave a letter. 100% with no clip still leaves a column, so it stays. `.note` stays.
+- **A clip split across two rules is the same hide as one rule.** `.quire-doc { overflow: hidden }` in one rule and `width: 0`, `max-width: 0`, or `height: 1px` in the next no longer blanks the sentence. 16px still wraps a letter. 36px still reads. 200px stays. `width: 0` with no clip stays.
+
+Colour stays. zoom 0.2 stays. opacity 0.12 stays. scaleY(0.5) stays. font-size 8px stays. contrast(0) stays.
+
+Windows installer: not rebuilt in this sandbox. The installer on the releases page stays the newest published setup until the Windows workflow publishes 1.9.117.
+
+Play bundle: unchanged, versionName `1.0.3`, versionCode `4`. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.116 — The first screen still has the writing
 
 Released 6 December 2026.

@@ -5734,6 +5734,8 @@ let activeDefined: Map<string, string> | undefined;
 let pluginSheetInk = false;
 /** True when the add-on itself positions a box. A percent band then belongs to that box. Otherwise it belongs to the sheet. */
 let bandPositioned = false;
+/** Overflow on the writing box, including a clip that lives in another rule for the same selector. */
+const writingClips = new Map<string, { inline: boolean; block: boolean }>();
 
 function withSib<T>(sib: Sib, fn: () => T): T {
   const prev = activeSib;
@@ -13529,6 +13531,65 @@ function declInlineUnder(part: string, limit: number): boolean {
   return px != null && px >= 0 && px < limit;
 }
 
+function clipSelectorKey(selector: string): string {
+  return selector.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** The writing box clips in this rule or in another rule for the same selector. width:0 in its own rule still shows the line. */
+function collectWritingClips(css: string) {
+  writingClips.clear();
+  eachCssRule(css, (selector, body) => {
+    for (const part of splitSelectorList(selector)) {
+      if (!editorInkSelector(part)) continue;
+      const key = clipSelectorKey(part);
+      const prev = writingClips.get(key) ?? { inline: false, block: false };
+      for (const decl of splitCssDeclarations(body)) {
+        if (declOverflowClips(decl)) prev.block = true;
+        if (declOverflowClipsInline(decl)) prev.inline = true;
+      }
+      if (prev.inline || prev.block) writingClips.set(key, prev);
+    }
+  });
+}
+
+function writingClipFor(selector: string | null): { inline: boolean; block: boolean } {
+  const found = { inline: false, block: false };
+  if (!selector) return found;
+  for (const part of splitSelectorList(selector)) {
+    const hit = writingClips.get(clipSelectorKey(part));
+    if (!hit) continue;
+    found.inline = found.inline || hit.inline;
+    found.block = found.block || hit.block;
+  }
+  return found;
+}
+
+/** padding-left of 100%, or 760px, with a clip eats the open line. 95% and 740px still leave a letter. 100% with no clip still leaves a column. */
+function padTokenEats(token: string): boolean {
+  const plain = token.replace(/!important/gi, "").replace(/\s+/g, "").trim();
+  if (!plain) return false;
+  if (/^calc\(100%\)$/i.test(plain)) return true;
+  const pct = /^(-?(?:\d+\.?\d*|\.\d+))%$/.exec(plain);
+  if (pct && Number(pct[1]) >= 100) return true;
+  const px = boxLengthPx(token);
+  return px != null && px >= 760;
+}
+
+function declPadEats(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece) return false;
+  const tokens = boxTokens(piece.val);
+  if (!tokens.length) return false;
+  const prop = piece.prop;
+  if (prop === "padding-left" || prop === "padding-inline-start") return padTokenEats(tokens[0] ?? "");
+  if (prop === "padding-inline") return tokens.some((token) => padTokenEats(token));
+  if (prop !== "padding") return false;
+  const top = tokens[0] ?? "";
+  const right = tokens[1] ?? top;
+  const left = tokens[3] ?? right;
+  return padTokenEats(left);
+}
+
 /** -1em of word-spacing still shows the sentence. -1.2em piles the words. The writing face is 18px. */
 function boxWordStack(raw: string): boolean {
   const px = writingFacePx(raw);
@@ -13842,8 +13903,9 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
   const backPair = decls.some((part) => isBackHidden(part)) && decls.some((part) => isBackTurn(part, hidden));
   const clipSize = box && (editorPageClips(selfSel) || decls.some((part) => declOverflowClips(part)));
   const inlineClip = box && decls.some((part) => declOverflowClipsInline(part));
-  const writingClip = box && ink && decls.some((part) => declOverflowClips(part));
-  const writingInline = box && ink && decls.some((part) => declOverflowClipsInline(part));
+  const sharedClip = box && ink ? writingClipFor(selfSel) : { inline: false, block: false };
+  const writingClip = box && ink && (decls.some((part) => declOverflowClips(part)) || sharedClip.block);
+  const writingInline = box && ink && (decls.some((part) => declOverflowClipsInline(part)) || sharedClip.inline);
   const sheetShort = box && selectorIsSheet(selfSel) && sheetMinCollapsed(decls);
   const bodyShort = box && selectorIsBody(selfSel);
   const frameShort = box && selectorIsFrame(selfSel);
@@ -13868,6 +13930,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       if (inlineClip && declInlineGone(chunk.text)) continue;
       if (writingClip && declUnder(chunk.text, 36, false)) continue;
       if (writingInline && declInlineUnder(chunk.text, 12)) continue;
+      if (writingInline && declPadEats(chunk.text)) continue;
       if (bodyShort && declUnder(chunk.text, 48, false)) continue;
       if (frameShort && declUnder(chunk.text, 48, true)) continue;
       if (sheetShort && declSheetShort(chunk.text)) continue;
@@ -14010,8 +14073,11 @@ export function sanitizePluginCss(css: string): string {
   collectPluginSheetInk(cleaned);
   (hidden as HideVars).gridRowClip = editorGridCollapses(cleaned);
   try {
-    return scrubEditorFace(scrubSplitPairs(scrubDeskHide(scrubTinyFaces(cleaned, hidden), hidden), hidden), hidden);
+    const faced = scrubSplitPairs(scrubDeskHide(scrubTinyFaces(cleaned, hidden), hidden), hidden);
+    collectWritingClips(faced);
+    return scrubEditorFace(faced, hidden);
   } finally {
+    writingClips.clear();
     activeDefined = prevDefined;
   }
 }
