@@ -5732,10 +5732,12 @@ let activeSchemeTarget = false;
 /** Custom properties for the sheet being scrubbed. A taken if(style()) uses this when the length reader was not handed the set. */
 let activeDefined: Map<string, string> | undefined;
 let pluginSheetInk = false;
+let editorNowrap = false;
+let editorStrokePx = 0;
+let editorStrokeSheet = false;
+const editorBoxUnion = new Map<string, { inlineClip: boolean; blockClip: boolean; inkClip: boolean }>();
 /** True when the add-on itself positions a box. A percent band then belongs to that box. Otherwise it belongs to the sheet. */
 let bandPositioned = false;
-/** Overflow on the writing box, including a clip that lives in another rule for the same selector. */
-const writingClips = new Map<string, { inline: boolean; block: boolean }>();
 
 function withSib<T>(sib: Sib, fn: () => T): T {
   const prev = activeSib;
@@ -13531,65 +13533,6 @@ function declInlineUnder(part: string, limit: number): boolean {
   return px != null && px >= 0 && px < limit;
 }
 
-function clipSelectorKey(selector: string): string {
-  return selector.trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-/** The writing box clips in this rule or in another rule for the same selector. width:0 in its own rule still shows the line. */
-function collectWritingClips(css: string) {
-  writingClips.clear();
-  eachCssRule(css, (selector, body) => {
-    for (const part of splitSelectorList(selector)) {
-      if (!editorInkSelector(part)) continue;
-      const key = clipSelectorKey(part);
-      const prev = writingClips.get(key) ?? { inline: false, block: false };
-      for (const decl of splitCssDeclarations(body)) {
-        if (declOverflowClips(decl)) prev.block = true;
-        if (declOverflowClipsInline(decl)) prev.inline = true;
-      }
-      if (prev.inline || prev.block) writingClips.set(key, prev);
-    }
-  });
-}
-
-function writingClipFor(selector: string | null): { inline: boolean; block: boolean } {
-  const found = { inline: false, block: false };
-  if (!selector) return found;
-  for (const part of splitSelectorList(selector)) {
-    const hit = writingClips.get(clipSelectorKey(part));
-    if (!hit) continue;
-    found.inline = found.inline || hit.inline;
-    found.block = found.block || hit.block;
-  }
-  return found;
-}
-
-/** padding-left of 100%, or 760px, with a clip eats the open line. 95% and 740px still leave a letter. 100% with no clip still leaves a column. */
-function padTokenEats(token: string): boolean {
-  const plain = token.replace(/!important/gi, "").replace(/\s+/g, "").trim();
-  if (!plain) return false;
-  if (/^calc\(100%\)$/i.test(plain)) return true;
-  const pct = /^(-?(?:\d+\.?\d*|\.\d+))%$/.exec(plain);
-  if (pct && Number(pct[1]) >= 100) return true;
-  const px = boxLengthPx(token);
-  return px != null && px >= 760;
-}
-
-function declPadEats(part: string): boolean {
-  const piece = pieceProp(part);
-  if (!piece) return false;
-  const tokens = boxTokens(piece.val);
-  if (!tokens.length) return false;
-  const prop = piece.prop;
-  if (prop === "padding-left" || prop === "padding-inline-start") return padTokenEats(tokens[0] ?? "");
-  if (prop === "padding-inline") return tokens.some((token) => padTokenEats(token));
-  if (prop !== "padding") return false;
-  const top = tokens[0] ?? "";
-  const right = tokens[1] ?? top;
-  const left = tokens[3] ?? right;
-  return padTokenEats(left);
-}
-
 /** -1em of word-spacing still shows the sentence. -1.2em piles the words. The writing face is 18px. */
 function boxWordStack(raw: string): boolean {
   const px = writingFacePx(raw);
@@ -13766,7 +13709,137 @@ function collectEditorBoxPerspectives(css: string): number[] {
   return found;
 }
 
-/** The box around the open line. A width of 200px still shows the line. A width under 12px does not. opacity 0.12 stays. scaleY(0.5) stays. zoom 0.2 stays. display:none does not. A clip that blanks the line does not. contain:strict does not. all:initial does not. */
+/** A shift of -60% walks the open line off the sheet. -50% still leaves page. calc(-60%) is the same shift. */
+function percentNumber(token: string): number | null {
+  const plain = token.replace(/!important/gi, "").replace(/\s+/g, "");
+  const pct = /^([+-]?\d+(?:\.\d+)?)%$/.exec(plain) ?? /^calc\(([+-]?\d+(?:\.\d+)?)%\)$/i.exec(plain);
+  if (!pct?.[1]) return null;
+  const n = Number(pct[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
+function boxPercentLeft(token: string): boolean {
+  const n = percentNumber(token);
+  return n != null && n <= -60;
+}
+
+function declNowrap(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece) return false;
+  const val = piece.val.replace(/!important/gi, "").trim();
+  if (piece.prop === "white-space") return /^(?:nowrap|pre)$/i.test(val);
+  if (piece.prop === "text-wrap" || piece.prop === "text-wrap-mode") return /^nowrap$/i.test(val);
+  return false;
+}
+
+/** 800px of indent, with the line forbidden to wrap, leaves the sheet blank. 760px still leaves The. 110% is blank. 100% still leaves The. An indent with no nowrap still wraps onto the next line. */
+function declIndentClears(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece || piece.prop !== "text-indent") return false;
+  const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+  const pct = /^([+-]?\d+(?:\.\d+)?)%$/.exec(token.replace(/\s+/g, ""));
+  if (pct?.[1]) {
+    const n = Number(pct[1]);
+    return Number.isFinite(n) && n >= 110;
+  }
+  const px = boxLengthPx(token);
+  return px != null && px >= 800;
+}
+
+/** Padding-left of 100% with a clip blanks the line. 99% and 98% still leave a column of letters. 97% still wraps The, qui, bro. */
+function declPadColumn(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece || (piece.prop !== "padding-left" && piece.prop !== "padding-inline-start")) return false;
+  const token = (splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "").trim();
+  const n = percentNumber(token);
+  return n != null && n >= 100;
+}
+
+/** padding: 0 0 0 100% is the same blank. Both sides at 100% still stack the words. */
+function declPadLeftBlank(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece || piece.prop !== "padding") return false;
+  const parts = boxTokens(piece.val);
+  if (parts.length < 4) return false;
+  const right = percentNumber(parts[1] ?? "");
+  if (right != null && right >= 100) return false;
+  const left = percentNumber(parts[3] ?? "");
+  return left != null && left >= 100;
+}
+
+/** padding-inline: 100% 0 is a left pad of 100%. One value sets both sides, and the words still stack. */
+function declPadInlineStartBlank(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece || piece.prop !== "padding-inline") return false;
+  const tokens = boxTokens(piece.val);
+  if (tokens.length < 2) return false;
+  const end = percentNumber(tokens[1] ?? "");
+  if (end != null && end >= 100) return false;
+  const start = percentNumber(tokens[0] ?? "");
+  return start != null && start >= 100;
+}
+
+function strokePaintPx(token: string): number | null {
+  const plain = token.replace(/!important/gi, "").trim();
+  return lengthPx(plain) ?? lengthDeskPx(plain);
+}
+
+/** A sheet-coloured stroke of 2px paints the letters out. 1.5px still reads. A red stroke, and a stroke in the ink, still read. */
+function sheetStrokeHides(raw: string): boolean {
+  const tokens = splitTopWords(raw.replace(/!important/gi, "")).filter(Boolean);
+  let px = 0;
+  let sheet = false;
+  for (const token of tokens) {
+    const n = strokePaintPx(token);
+    if (n != null) px = Math.max(px, n);
+    if (editorSurfaceColorHides(token)) sheet = true;
+  }
+  return sheet && px >= 2;
+}
+
+function ruleHasSheetStroke(decls: string[]): boolean {
+  let px = 0;
+  let sheet = false;
+  for (const part of decls) {
+    const piece = pieceProp(part);
+    if (!piece) continue;
+    if (piece.prop === "-webkit-text-stroke-width" || piece.prop === "text-stroke-width") {
+      for (const token of splitTopWords(piece.val.replace(/!important/gi, ""))) {
+        const n = strokePaintPx(token);
+        if (n != null) px = Math.max(px, n);
+      }
+    }
+    if ((piece.prop === "-webkit-text-stroke-color" || piece.prop === "text-stroke-color") && editorSurfaceColorHides(piece.val)) sheet = true;
+    if ((piece.prop === "-webkit-text-stroke" || piece.prop === "text-stroke") && sheetStrokeHides(piece.val)) return true;
+  }
+  return sheet && px >= 2;
+}
+
+function declSheetStrokePart(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece) return false;
+  if (piece.prop === "-webkit-text-stroke" || piece.prop === "text-stroke") return sheetStrokeHides(piece.val);
+  return /^(?:-webkit-)?text-stroke-(?:width|color)$/.test(piece.prop);
+}
+
+/** 0.02 on the writing is a blank page. 0.03 still leaves the sentence, the way 0.05 and 0.2 do. */
+function boxAspectBlank(raw: string): boolean {
+  let token = raw.replace(/!important/gi, "").trim().toLowerCase();
+  if (!token || token === "none" || token === "from-font") return false;
+  token = token.replace(/^(?:ex-height|cap-height|ch-width|ic-width|ic-height)\s+/, "");
+  if (!token || token === "none" || token === "from-font") return false;
+  if (hidesAsZero(token)) return true;
+  const plain = Number(token);
+  if (Number.isFinite(plain)) return plain > 0 && plain < 0.03;
+  const compact = token.replace(/\s+/g, "");
+  const parsed = parseMathSum(compact, 0);
+  if (!parsed || parsed.i !== compact.length || !Number.isFinite(parsed.n)) return false;
+  const units = Object.keys(parsed.u).filter((key) => parsed.u[key]);
+  if (units.length) return false;
+  return parsed.n > 0 && parsed.n < 0.03;
+}
+
+/** The box around the open line. A width of 200px still shows the line. A width under 12px does not. opacity 0.12 stays. scaleY(0.5) stays. zoom 0.2 stays. display:none does not. A clip that blanks the line does not. contain:strict does not. all:initial does not. font-size-adjust under 0.03 does not. 0.03 still reads. */
 function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string>, ink: boolean): boolean {
   const piece = pieceProp(part);
   if (!piece) return false;
@@ -13783,8 +13856,17 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
     const words = piece.val.toLowerCase().replace(/!important/gi, "").split(/[\s,]+/).filter(Boolean);
     return words.includes("strict") || (words.includes("size") && words.includes("paint"));
   }
+  if (prop === "font-size-adjust") return valueCanHide(piece.val, hidden, boxAspectBlank);
+  if (prop === "-webkit-text-stroke" || prop === "text-stroke") return sheetStrokeHides(piece.val);
   if (declarationUsesHidingAnim(part, anims)) return true;
-  if (prop === "color" || prop === "-webkit-text-fill-color" || prop === "text-fill-color") {
+  if (prop === "-webkit-text-fill-color" || prop === "text-fill-color") {
+    return valueCanHide(piece.val, hidden, (raw) => {
+      const plain = raw.replace(/!important/gi, "").trim();
+      if (pluginSheetInk && /^(?:currentcolor|inherit)$/i.test(plain)) return true;
+      return editorSurfaceColorHides(raw);
+    });
+  }
+  if (prop === "color") {
     return ink && valueCanHide(piece.val, hidden, (raw) => {
       const plain = raw.replace(/!important/gi, "").trim();
       if (pluginSheetInk && /^(?:currentcolor|inherit)$/i.test(plain)) return true;
@@ -13831,11 +13913,14 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
       return n != null && Math.abs(n) >= 1.11;
     }));
   }
-  if (prop === "transform" || prop === "-webkit-transform") return boxTransformHides(piece.val, hidden) || boxAxisHides(piece.val, hidden, ink) || matrixFlattens(piece.val, hidden) || (ink && withOpenLine(() => transformAxisHides(piece.val, hidden)));
+  if (prop === "transform" || prop === "-webkit-transform") {
+    if (namedFunctionCalls(piece.val, ["translatex", "translate", "translate3d"]).some((call) => boxPercentLeft((splitArgs(call.inner)[0] ?? "").trim()))) return true;
+    return boxTransformHides(piece.val, hidden) || boxAxisHides(piece.val, hidden, ink) || matrixFlattens(piece.val, hidden) || (ink && withOpenLine(() => transformAxisHides(piece.val, hidden)));
+  }
   if (prop === "rotate") return boxAxisHides(piece.val, hidden, ink) || (ink && withOpenLine(() => rotatePropertyHides(piece.val, hidden)));
   if (prop === "translate") {
     const args = splitTopWords(piece.val.replace(/!important/gi, ""));
-    return Boolean((args[0] && (boxShiftInline(args[0]) || boxXPast(args[0]))) || (args[1] && boxShiftOff(args[1])));
+    return Boolean((args[0] && (boxShiftInline(args[0]) || boxXPast(args[0]) || boxPercentLeft(args[0]))) || (args[1] && boxShiftOff(args[1])));
   }
   if (prop === "top" || prop === "inset-block-start") {
     const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
@@ -13862,18 +13947,30 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   if (prop === "left" || prop === "inset-inline-start" || prop === "margin-left" || prop === "margin-inline-start" || prop === "padding-left" || prop === "padding-inline-start") {
     const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
     const px = boxLengthPx(token);
-    if (prop === "margin-left" || prop === "margin-inline-start") return boxShiftInline(token) || (px != null && px >= 780);
+    if (prop === "margin-left" || prop === "margin-inline-start") return boxShiftInline(token) || boxPercentLeft(token) || (px != null && px >= 780);
     if (prop === "padding-left" || prop === "padding-inline-start") return (px != null && px >= 816);
-    return boxShiftInline(token);
+    return boxShiftInline(token) || boxPercentLeft(token);
+  }
+  if (prop === "margin-inline" || prop === "inset-inline") {
+    const start = boxTokens(piece.val)[0] ?? "";
+    const px = boxLengthPx(start);
+    if (prop === "margin-inline") return boxPercentLeft(start) || boxShiftInline(start) || (px != null && px >= 780);
+    return boxPercentLeft(start) || boxShiftInline(start);
   }
   if (prop === "padding" || prop === "padding-block") {
     return boxTokens(piece.val).slice(0, 1).some((token) => boxWalkOff(token) || boxPercentOff(token));
   }
   if (prop === "margin" || prop === "margin-block") {
-    return boxTokens(piece.val).slice(0, 1).some((token) => {
+    const parts = boxTokens(piece.val);
+    const topOff = parts.slice(0, 1).some((token) => {
       const px = boxLengthPx(token);
       return boxWalkOff(token) || boxPercentOff(token) || (px != null && px <= -56);
     });
+    if (topOff) return true;
+    if (prop !== "margin") return false;
+    const left = parts.length >= 4 ? (parts[3] ?? "") : parts.length === 1 ? (parts[0] ?? "") : (parts[1] ?? "");
+    const px = boxLengthPx(left);
+    return boxPercentLeft(left) || boxShiftInline(left) || (px != null && px >= 780);
   }
   if (prop === "mix-blend-mode") return ink && valueCanHide(piece.val, hidden, (raw) => /^(?:darken|color|hue|saturation)$/i.test(raw.replace(/!important/gi, "").trim()));
   if (prop === "mask" || prop === "mask-image" || prop === "-webkit-mask" || prop === "-webkit-mask-image") return maskHides(piece.val, hidden);
@@ -13896,20 +13993,22 @@ function selectorOpensLine(selector: string): boolean {
   return splitCombinators(plain.replace(/\s+/g, " ")).some((step) => compoundHasEditorClass(step.compound));
 }
 
-function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, line = false, fromBox = false, box = false, ink = false, anims: Set<string> = new Set(), parentSel: string | null = null, selfSel: string | null = null): string {
+function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, line = false, fromBox = false, box = false, ink = false, anims: Set<string> = new Set(), parentSel: string | null = null, selfSel: string | null = null, ctx = ""): string {
   const chunks = partitionCssBody(body);
   const decls = chunks.filter((chunk): chunk is { kind: "decl"; text: string } => chunk.kind === "decl").map((chunk) => chunk.text);
   const keptLine = line && decls.length ? withOpenLine(() => scrubHideBody(decls.join(";"), hidden, anims, [], { body: false, whole: false })) : "";
   const backPair = decls.some((part) => isBackHidden(part)) && decls.some((part) => isBackTurn(part, hidden));
   const clipSize = box && (editorPageClips(selfSel) || decls.some((part) => declOverflowClips(part)));
   const inlineClip = box && decls.some((part) => declOverflowClipsInline(part));
-  const sharedClip = box && ink ? writingClipFor(selfSel) : { inline: false, block: false };
-  const writingClip = box && ink && (decls.some((part) => declOverflowClips(part)) || sharedClip.block);
-  const writingInline = box && ink && (decls.some((part) => declOverflowClipsInline(part)) || sharedClip.inline);
+  const writingClip = box && ink && decls.some((part) => declOverflowClips(part));
+  const writingInline = box && ink && decls.some((part) => declOverflowClipsInline(part));
+  const union = box ? editorUnionFlags(ctx, selfSel) : { inlineClip: false, blockClip: false, inkClip: false };
   const sheetShort = box && selectorIsSheet(selfSel) && sheetMinCollapsed(decls);
   const bodyShort = box && selectorIsBody(selfSel);
   const frameShort = box && selectorIsFrame(selfSel);
   const tinyMask = box && maskWindowDecls(decls);
+  const nowrapLine = box && (decls.some((part) => declNowrap(part)) || editorNowrap);
+  const sheetStrokeRule = box && (ruleHasSheetStroke(decls) || (editorStrokeSheet && editorStrokePx >= 2));
   let out = "";
   let emittedLine = false;
   for (const chunk of chunks) {
@@ -13930,7 +14029,13 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       if (inlineClip && declInlineGone(chunk.text)) continue;
       if (writingClip && declUnder(chunk.text, 36, false)) continue;
       if (writingInline && declInlineUnder(chunk.text, 12)) continue;
-      if (writingInline && declPadEats(chunk.text)) continue;
+      if (union.inlineClip && declInlineGone(chunk.text)) continue;
+      if (union.inlineClip && ink && declInlineUnder(chunk.text, 12)) continue;
+      if (union.blockClip && declBlockGone(chunk.text)) continue;
+      if (union.inkClip && ink && declUnder(chunk.text, 28, false)) continue;
+      if (nowrapLine && declIndentClears(chunk.text)) continue;
+      if ((inlineClip || writingInline || (union.inlineClip && ink)) && (declPadColumn(chunk.text) || declPadLeftBlank(chunk.text) || declPadInlineStartBlank(chunk.text))) continue;
+      if (sheetStrokeRule && declSheetStrokePart(chunk.text)) continue;
       if (bodyShort && declUnder(chunk.text, 48, false)) continue;
       if (frameShort && declUnder(chunk.text, 48, true)) continue;
       if (sheetShort && declSheetShort(chunk.text)) continue;
@@ -13946,7 +14051,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
     const at = selector.startsWith("@");
     const kind = at ? (/^@(-?[\w-]+)/.exec(selector)?.[1] ?? "").replace(/^-webkit-/, "") : "";
     if (at && (/keyframes/i.test(kind) || /^(?:font-face|page|counter-style|property)$/i.test(kind))) out += `${selector}{${chunk.inner}}`;
-    else if (at) out += `${selector}{${scrubEditorBody(chunk.inner, paints, hidden, line, fromBox, box, ink, anims, parentSel, selfSel)}}`;
+    else if (at) out += `${selector}{${scrubEditorBody(chunk.inner, paints, hidden, line, fromBox, box, ink, anims, parentSel, selfSel, `${ctx}>${selector}`)}}`;
     else if (editorCoverSelector(rewriteAmp(selector, parentSel)) && !chunk.inner.includes("{")) {
       let next = chunk.inner;
       if (pseudoCovers(next, hidden) || pseudoInsetCovers(next, hidden) || pseudoBandCovers(next) || pseudoBandCovers(next, 24) || pseudoGlyphCover(next)) next = scrubPseudoCover(next);
@@ -13957,7 +14062,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       const childLine = editorLineSelector(resolved) || (fromBox && bareWritingSelector(resolved));
       const childBox = !childLine && editorBoxSelector(resolved);
       const childInk = editorInkSelector(resolved);
-      out += `${selector}{${scrubEditorBody(chunk.inner, paints || editorClassPaints(resolved), hidden, childLine, fromBox || opens, childBox, childInk, anims, resolved, resolved)}}`;
+      out += `${selector}{${scrubEditorBody(chunk.inner, paints || editorClassPaints(resolved), hidden, childLine, fromBox || opens, childBox, childInk, anims, resolved, resolved, ctx)}}`;
     }
   }
   return out.replace(/;\s*$/g, "").trim();
@@ -14032,6 +14137,104 @@ function scrubEditorFace(css: string, hidden: Set<string>): string {
   return scrubEditorBody(css, false, hidden, false, false, false, false, hidingKeyframeNames(css, hidden));
 }
 
+function editorUnionKey(ctx: string, selector: string): string {
+  return `${ctx}\n${selector.replace(/\s+/g, " ").trim().toLowerCase()}`;
+}
+
+function editorUnionFlags(ctx: string, selector: string | null): { inlineClip: boolean; blockClip: boolean; inkClip: boolean } {
+  const flags = { inlineClip: false, blockClip: false, inkClip: false };
+  if (!selector) return flags;
+  for (const part of splitSelectorList(selector)) {
+    const hit = editorBoxUnion.get(editorUnionKey(ctx, part));
+    if (!hit) continue;
+    flags.inlineClip = flags.inlineClip || hit.inlineClip;
+    flags.blockClip = flags.blockClip || hit.blockClip;
+    flags.inkClip = flags.inkClip || hit.inkClip;
+  }
+  return flags;
+}
+
+/** A clip, a nowrap, or a sheet stroke split across two rules for the same box is still that hide. */
+function collectEditorBoxUnions(css: string) {
+  editorNowrap = false;
+  editorStrokePx = 0;
+  editorStrokeSheet = false;
+  editorBoxUnion.clear();
+  const walk = (body: string, ctx: string) => {
+    let i = 0;
+    let quote = "";
+    while (i < body.length) {
+      const ch = body[i] ?? "";
+      const next = body[i + 1] ?? "";
+      if (quote) {
+        if (ch === "\\" && next) {
+          i += 2;
+          continue;
+        }
+        if (ch === quote) quote = "";
+        i += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        i += 1;
+        continue;
+      }
+      if (ch === "@") {
+        const open = body.indexOf("{", i);
+        const semi = body.indexOf(";", i);
+        if (semi >= 0 && (open < 0 || semi < open)) {
+          i = semi + 1;
+          continue;
+        }
+        if (open < 0) break;
+        const close = matchingBrace(body, open);
+        if (close < 0) break;
+        walk(body.slice(open + 1, close), `${ctx}>${body.slice(i, open).trim()}`);
+        i = close + 1;
+        continue;
+      }
+      const open = body.indexOf("{", i);
+      if (open < 0) break;
+      const close = matchingBrace(body, open);
+      if (close < 0) break;
+      const selector = body.slice(i, open).trim();
+      const inner = body.slice(open + 1, close);
+      if (selector && editorBoxSelector(selector)) {
+        const decls = partitionCssBody(inner).flatMap((chunk) => (chunk.kind === "decl" ? [chunk.text] : []));
+        if (decls.some((part) => declNowrap(part))) editorNowrap = true;
+        for (const part of decls) {
+          const piece = pieceProp(part);
+          if (!piece) continue;
+          if (piece.prop === "-webkit-text-stroke-width" || piece.prop === "text-stroke-width") {
+            for (const token of splitTopWords(piece.val.replace(/!important/gi, ""))) {
+              const n = strokePaintPx(token);
+              if (n != null) editorStrokePx = Math.max(editorStrokePx, n);
+            }
+          }
+          if ((piece.prop === "-webkit-text-stroke-color" || piece.prop === "text-stroke-color") && editorSurfaceColorHides(piece.val)) editorStrokeSheet = true;
+        }
+        const inline = decls.some((part) => declOverflowClipsInline(part));
+        const block = decls.some((part) => declOverflowClips(part));
+        for (const part of splitSelectorList(selector)) {
+          if (!editorBoxSelector(part)) continue;
+          const key = editorUnionKey(ctx, part);
+          const flags = editorBoxUnion.get(key) ?? { inlineClip: false, blockClip: false, inkClip: false };
+          if (inline) flags.inlineClip = true;
+          if (block) {
+            flags.blockClip = true;
+            if (editorInkSelector(part)) flags.inkClip = true;
+          }
+          editorBoxUnion.set(key, flags);
+        }
+      }
+      if (inner.includes("{")) walk(inner, ctx);
+      i = close + 1;
+    }
+  };
+  walk(css, "");
+}
+
 /** An ancestor painted the sheet colour. currentcolor on the writing then becomes that sheet. The writing's own colour is not this. */
 function collectPluginSheetInk(css: string) {
   pluginSheetInk = false;
@@ -14074,10 +14277,9 @@ export function sanitizePluginCss(css: string): string {
   (hidden as HideVars).gridRowClip = editorGridCollapses(cleaned);
   try {
     const faced = scrubSplitPairs(scrubDeskHide(scrubTinyFaces(cleaned, hidden), hidden), hidden);
-    collectWritingClips(faced);
+    collectEditorBoxUnions(faced);
     return scrubEditorFace(faced, hidden);
   } finally {
-    writingClips.clear();
     activeDefined = prevDefined;
   }
 }

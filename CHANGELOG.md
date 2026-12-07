@@ -1,3 +1,25 @@
+# Quire 1.9.118 — The first screen still has the writing
+
+Released 7 December 2026.
+
+The writing is unchanged. 1.9.117 dropped a pad of 100% and a clip split across two rules. Scored again on the dark desk. A rule that still shows the sentence stays. A column of letters that still paints stays.
+
+- **font-size-adjust under 0.03 is dropped on the open page.** `0`, `0.01`, `0.02`, and `ex-height 0` on `.quire-doc`, `.paper-sheet`, `.paper-body`, and `.quire-shell` left a blank page. `0.03`, `0.05`, and `0.2` still leave the sentence. `.note` stays.
+- **A sheet-coloured stroke of 2px is dropped.** On the writing or an ancestor, including a width and a colour split across two rules. `1.5px` still reads. A red stroke, and a stroke in the ink `#ece6dc`, still read.
+- **A text fill in the sheet colour is dropped on the box.** `transparent` and `#221e1a` on `.paper-sheet` paint the line out. A red fill stays. `color: transparent` on the sheet does not hide the line, and stays.
+- **An indent that walks the line off, with no wrap, is dropped.** `text-indent` of `800px` or `110%` with `nowrap`, `pre`, or `text-wrap: nowrap`, including when nowrap is a second rule or an ancestor. `100%` and `760px` still leave “The”. An indent with no nowrap still wraps, and stays.
+- **A shift of -60% is dropped.** `translateX`, `translate`, `left`, `margin-left`, `calc(-60%)`, the left side of `margin`, `margin-inline`, and `inset-inline`. `-50%` still leaves “page.” `translateX(99%)` still leaves “The”. `translateY(-100%)` stays.
+- **A second-rule height under 28px is dropped.** `1px` and `20px` blank the line. `28px` and `32px` in a second rule still show the sentence, so they stay. A height under `36px` in the same rule stays dropped, as in 1.9.116.
+- **760px of padding still leaves a letter.** 1.9.117 had dropped it. On this desk the letters still paint, so it stays. `98%` and `99%` stay. `padding-inline: 100%` still stacks the words and stays. `padding-inline: 100% 0` is a blank left pad and stays dropped.
+
+Colour stays. zoom 0.2 stays. opacity 0.12 stays. scaleY(0.5) stays. font-size 8px stays. contrast(0) stays.
+
+Windows installer: not rebuilt in this sandbox. The installer on the releases page stays Quire-Setup-1.9.116.exe until the Windows workflow publishes 1.9.118.
+
+Play bundle: unchanged, versionName `1.0.3`, versionCode `4`. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.117 — The first screen still has the writing
 
 Released 7 December 2026.
