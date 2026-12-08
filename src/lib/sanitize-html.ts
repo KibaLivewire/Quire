@@ -13839,12 +13839,166 @@ function boxAspectBlank(raw: string): boolean {
   return parsed.n > 0 && parsed.n < 0.03;
 }
 
+/** matrix(1, 0, 0, 0.16) flattens the line to a hair. 0.17 still reads. scaleY(0.5) is not this. */
+function matrixSquashesLine(val: string, hidden: Set<string>): boolean {
+  return namedFunctionCalls(val, ["matrix3d", "matrix"]).some((call) => {
+    const nums = splitArgs(call.inner).map((arg) => coeffOf(arg, hidden));
+    const c = call.name === "matrix" ? (nums[2] ?? null) : (nums[4] ?? null);
+    const d = call.name === "matrix" ? (nums[3] ?? null) : (nums[5] ?? null);
+    if (call.name === "matrix" && nums.length < 4) return false;
+    if (call.name === "matrix3d" && nums.length < 16) return false;
+    if (c == null || d == null) return false;
+    return Math.hypot(c, d) < 0.17;
+  });
+}
+
+/** rect(0, 0, 0, 0) and rect(1px, 1px, 1px, 1px) have no area. A rect that still shows a letter stays. clip: auto stays. */
+function legacyClipHides(val: string): boolean {
+  const raw = val.replace(/!important/gi, "").trim();
+  if (!raw || /^auto$/i.test(raw)) return false;
+  const hit = /^rect\(([\s\S]*)\)$/i.exec(raw);
+  if (!hit) return false;
+  const inner = hit[1] ?? "";
+  const parts = (inner.includes(",") ? splitArgs(inner) : splitTopWords(inner)).map((part) => part.trim()).filter(Boolean);
+  if (parts.length < 4) return false;
+  const nums = parts.slice(0, 4).map((part) => {
+    if (hidesAsZero(part)) return 0;
+    return lengthDeskPx(part) ?? viewportDeskPx(part);
+  });
+  if (nums.some((n) => n == null)) return false;
+  const top = nums[0] ?? 0;
+  const right = nums[1] ?? 0;
+  const bottom = nums[2] ?? 0;
+  const left = nums[3] ?? 0;
+  return right - left <= 0 || bottom - top <= 0;
+}
+
+/** -16px eats the open line. -14px and -12px still leave the sentence. A positive margin stays. */
+function overflowClipMarginHides(val: string): boolean {
+  const raw = val.replace(/!important/gi, "");
+  const lengths = raw.match(/[+-]?(?:\d+\.?\d*|\.\d+)[a-z%]+/gi) ?? [];
+  return lengths.some((token) => {
+    const px = lengthDeskPx(token) ?? viewportDeskPx(token);
+    return px != null && px <= -16;
+  });
+}
+
+/** A fixed row under 28px, clipped, blanks the line. 28px still reads. 0fr still reads. */
+function gridRowUnder(val: string, limit: number): boolean {
+  const body = val.replace(/!important/gi, "").trim();
+  if (!body || /^(?:none|subgrid)$/i.test(body)) return false;
+  const track = splitTopWords(body).find((part) => part && !/^(?:none|auto|subgrid|masonry)$/i.test(part));
+  if (!track || /fr$/i.test(track.replace(/\s+/g, ""))) return false;
+  if (hidesAsZero(track)) return true;
+  const px = lengthDeskPx(track) ?? viewportDeskPx(track);
+  return px != null && px >= 0 && px < limit;
+}
+
+function declGridRowShort(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece) return false;
+  let value = piece.val;
+  if (piece.prop === "grid-template") value = (value.split("/")[0] ?? value);
+  else if (piece.prop !== "grid-template-rows") return false;
+  return gridRowUnder(value, 28);
+}
+
+function basisOf(token: string): { px: number; auto: boolean } | null {
+  const raw = token.replace(/!important/gi, "").trim();
+  if (!raw) return null;
+  if (/^(?:auto|content)$/i.test(raw)) return { px: 0, auto: true };
+  if (hidesAsZero(raw) || /^0%$/.test(raw.replace(/\s+/g, ""))) return { px: 0, auto: false };
+  const px = lengthDeskPx(raw) ?? viewportDeskPx(raw);
+  if (px == null) return null;
+  return { px, auto: false };
+}
+
+/** flex: 0 is grow 0 and a zero basis. flex: none is basis auto and still shows the sheet. */
+function readFlex(val: string): { grow: number; basisPx: number; basisAuto: boolean } | null {
+  const raw = val.replace(/!important/gi, "").trim().toLowerCase();
+  if (!raw) return null;
+  if (raw === "none" || raw === "initial") return { grow: 0, basisPx: 0, basisAuto: true };
+  if (raw === "auto") return { grow: 1, basisPx: 0, basisAuto: true };
+  const parts = splitTopWords(raw);
+  if (parts.length === 1) {
+    const n = Number(parts[0]);
+    if (Number.isFinite(n)) return { grow: n, basisPx: 0, basisAuto: false };
+    const basis = basisOf(parts[0] ?? "");
+    if (!basis) return null;
+    return { grow: 1, basisPx: basis.px, basisAuto: basis.auto };
+  }
+  const grow = Number(parts[0]);
+  if (!Number.isFinite(grow)) return null;
+  if (parts.length === 2 && /^\d+(?:\.\d+)?$/.test(parts[1] ?? "")) return { grow, basisPx: 0, basisAuto: false };
+  const basis = basisOf(parts.length >= 3 ? (parts[2] ?? "") : (parts[1] ?? ""));
+  if (!basis) return null;
+  return { grow, basisPx: basis.px, basisAuto: basis.auto };
+}
+
+/** .flex-1 is already basis 0. grow 0, or a basis under 56px with no grow, collapses the column. 56px still shows the sentence. 40px does not. A basis of auto stays. */
+function flexColumnCollapses(decls: string[]): boolean {
+  let grow: number | null = null;
+  let basisPx = 0;
+  let basisAuto = false;
+  let sawBasis = false;
+  let sawGrow = false;
+  for (const part of decls) {
+    const piece = pieceProp(part);
+    if (!piece) continue;
+    if (piece.prop === "flex-grow") {
+      const n = Number(piece.val.replace(/!important/gi, "").trim());
+      if (!Number.isFinite(n)) return false;
+      sawGrow = true;
+      grow = n;
+    } else if (piece.prop === "flex-basis") {
+      const basis = basisOf(piece.val);
+      if (!basis) return false;
+      sawBasis = true;
+      basisAuto = basis.auto;
+      basisPx = basis.px;
+    } else if (piece.prop === "flex") {
+      const parsed = readFlex(piece.val);
+      if (!parsed) return false;
+      sawGrow = true;
+      sawBasis = true;
+      grow = parsed.grow;
+      basisAuto = parsed.basisAuto;
+      basisPx = parsed.basisPx;
+    }
+  }
+  if (!sawGrow || grow == null || grow > 0) return false;
+  if (!sawBasis) return true;
+  if (basisAuto) return false;
+  return basisPx < 56;
+}
+
+function declFlexPart(part: string): boolean {
+  const piece = pieceProp(part);
+  return Boolean(piece && /^(?:flex|flex-grow|flex-basis)$/.test(piece.prop));
+}
+
+function scopeRootOf(parentSel: string | null): string | null {
+  if (!parentSel || !/^@scope\b/i.test(parentSel.trim())) return null;
+  const match = /^\s*@scope(?:\s*\(([\s\S]*?)\))?(?:\s+to\s*\(([\s\S]*?)\))?\s*$/i.exec(parentSel.trim());
+  const root = match?.[1]?.trim();
+  return root || null;
+}
+
+function rewriteScope(selector: string, parentSel: string | null): string {
+  const root = scopeRootOf(parentSel);
+  if (!root || !/:scope\b/i.test(selector)) return selector;
+  const repl = root.includes(",") ? `:is(${root})` : root;
+  return selector.replace(/:scope\b/gi, repl);
+}
+
 /** The box around the open line. A width of 200px still shows the line. A width under 12px does not. opacity 0.12 stays. scaleY(0.5) stays. zoom 0.2 stays. display:none does not. A clip that blanks the line does not. contain:strict does not. all:initial does not. font-size-adjust under 0.03 does not. 0.03 still reads. */
 function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string>, ink: boolean): boolean {
   const piece = pieceProp(part);
   if (!piece) return false;
   const prop = piece.prop;
   if (prop === "pointer-events" || INLINE_SLIVER.has(prop) || prop === "min-width" || prop === "min-inline-size") return false;
+  if (prop === "clip") return legacyClipHides(piece.val);
+  if (ink && prop === "overflow-clip-margin") return overflowClipMarginHides(piece.val);
   if (prop === "display") return valueCanHide(piece.val, hidden, (raw) => /\bnone\b/i.test(raw.replace(/!important/gi, "")));
   if ((hidden as HideVars).gridRowClip && (prop === "grid-template-rows" || prop === "grid-template") && firstRowZero(piece.val)) return true;
   if (prop === "clip-path" || prop === "-webkit-clip-path") return clipHides(piece.val, hidden);
@@ -13915,6 +14069,7 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   }
   if (prop === "transform" || prop === "-webkit-transform") {
     if (namedFunctionCalls(piece.val, ["translatex", "translate", "translate3d"]).some((call) => boxPercentLeft((splitArgs(call.inner)[0] ?? "").trim()))) return true;
+    if (matrixSquashesLine(piece.val, hidden)) return true;
     return boxTransformHides(piece.val, hidden) || boxAxisHides(piece.val, hidden, ink) || matrixFlattens(piece.val, hidden) || (ink && withOpenLine(() => transformAxisHides(piece.val, hidden)));
   }
   if (prop === "rotate") return boxAxisHides(piece.val, hidden, ink) || (ink && withOpenLine(() => rotatePropertyHides(piece.val, hidden)));
@@ -14009,6 +14164,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
   const tinyMask = box && maskWindowDecls(decls);
   const nowrapLine = box && (decls.some((part) => declNowrap(part)) || editorNowrap);
   const sheetStrokeRule = box && (ruleHasSheetStroke(decls) || (editorStrokeSheet && editorStrokePx >= 2));
+  const flexGone = box && /\.flex-1\b/i.test(selfSel ?? "") && flexColumnCollapses(decls);
   let out = "";
   let emittedLine = false;
   for (const chunk of chunks) {
@@ -14033,6 +14189,8 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       if (union.inlineClip && ink && declInlineUnder(chunk.text, 12)) continue;
       if (union.blockClip && declBlockGone(chunk.text)) continue;
       if (union.inkClip && ink && declUnder(chunk.text, 28, false)) continue;
+      if ((writingClip || (union.inkClip && ink)) && declGridRowShort(chunk.text)) continue;
+      if (flexGone && declFlexPart(chunk.text)) continue;
       if (nowrapLine && declIndentClears(chunk.text)) continue;
       if ((inlineClip || writingInline || (union.inlineClip && ink)) && (declPadColumn(chunk.text) || declPadLeftBlank(chunk.text) || declPadInlineStartBlank(chunk.text))) continue;
       if (sheetStrokeRule && declSheetStrokePart(chunk.text)) continue;
@@ -14051,13 +14209,17 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
     const at = selector.startsWith("@");
     const kind = at ? (/^@(-?[\w-]+)/.exec(selector)?.[1] ?? "").replace(/^-webkit-/, "") : "";
     if (at && (/keyframes/i.test(kind) || /^(?:font-face|page|counter-style|property)$/i.test(kind))) out += `${selector}{${chunk.inner}}`;
-    else if (at) out += `${selector}{${scrubEditorBody(chunk.inner, paints, hidden, line, fromBox, box, ink, anims, parentSel, selfSel, `${ctx}>${selector}`)}}`;
+    else if (at) {
+      const nextParent = /^@scope\b/i.test(selector) ? selector : parentSel;
+      out += `${selector}{${scrubEditorBody(chunk.inner, paints, hidden, line, fromBox, box, ink, anims, nextParent, selfSel, `${ctx}>${selector}`)}}`;
+    }
     else if (editorCoverSelector(rewriteAmp(selector, parentSel)) && !chunk.inner.includes("{")) {
       let next = chunk.inner;
       if (pseudoCovers(next, hidden) || pseudoInsetCovers(next, hidden) || pseudoBandCovers(next) || pseudoBandCovers(next, 24) || pseudoGlyphCover(next)) next = scrubPseudoCover(next);
       out += `${selector}{${next}}`;
     } else {
-      const resolved = parentSel && selector.includes("&") ? rewriteAmp(selector, parentSel) : selector;
+      const scoped = rewriteScope(selector, parentSel);
+      const resolved = parentSel && scoped.includes("&") ? rewriteAmp(scoped, parentSel) : scoped;
       const opens = selectorOpensLine(resolved);
       const childLine = editorLineSelector(resolved) || (fromBox && bareWritingSelector(resolved));
       const childBox = !childLine && editorBoxSelector(resolved);

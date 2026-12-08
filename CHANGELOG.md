@@ -1,3 +1,24 @@
+# Quire 1.9.119 — The first screen still has the writing
+
+Released 8 December 2026.
+
+The writing is unchanged. 1.9.118 dropped a small aspect, a sheet stroke, a sheet fill, a nowrap indent, a shift of -60%, and a second-rule height under 28px. Scored again on the dark desk. A rule that still shows the sentence stays. A column of letters that still paints stays.
+
+- **A scope on the open page is the same rule as the page.** `@scope (.quire-doc)` with `:scope { font-size: 0 }` or a sheet colour no longer blanks the sentence. `:scope p` is the open line. `@scope (.note)` stays.
+- **A clip with no area is dropped.** `clip: rect(0, 0, 0, 0)` and `rect(1px, 1px, 1px, 1px)` on the writing. A rect that still shows a letter stays. `clip: auto` stays.
+- **A matrix that flattens the line is dropped.** `matrix(1, 0, 0, 0.16)` is a hair. `0.17` and `0.5` still read. `scaleY(0.5)` stays.
+- **A fixed grid row under 28px is dropped when the line clips.** `0px` and `20px`. `28px` still reads. `0fr` still reads.
+- **A clip margin of -16px is dropped on the writing.** It takes the line off. `-14px` and `-12px` still leave the sentence.
+- **A flex column of nothing is dropped.** `.flex-1 { flex-grow: 0 }` and `flex: 0 0 40px` collapse the page. `56px` and `80px` still show the sentence. `flex: none` stays. `.note` stays.
+
+Colour stays. zoom 0.2 stays. opacity 0.12 stays. scaleY(0.5) stays. font-size 8px stays. contrast(0) stays.
+
+Windows installer: not rebuilt in this sandbox. The installer on the releases page stays Quire-Setup-1.9.118.exe until the Windows workflow publishes 1.9.119.
+
+Play bundle: unchanged, versionName `1.0.3`, versionCode `4`. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.118 — The first screen still has the writing
 
 Released 7 December 2026.
