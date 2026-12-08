@@ -1,3 +1,25 @@
+# Quire 1.9.120 — The first screen still has the writing
+
+Released 8 December 2026.
+
+The writing is unchanged. 1.9.119 dropped a scope on the open page, a clip with no area, a matrix of 0.16, a fixed grid row under 28px, a clip margin of -16px, and a flex column of nothing. Scored again on the dark desk. A rule that still shows the sentence stays. A letter that still paints stays. A dim line that still reads stays.
+
+- **Multiply on the open page is dropped.** `mix-blend-mode: multiply` on `.quire-doc` and on `.paper-sheet` leaves the sentence the colour of the sheet. `color-burn`, `overlay`, `hard-light`, `difference`, and `screen` still read. `.note` stays.
+- **A colour within four channels of the raised sheet is dropped.** `oklch(0.22 0.01 60)` and `oklab(0.24 0.01 0.01)` paint the line out. `#1c1917` is six off that sheet and still stays. `#2a2420` still paints. `hwb(30 8% 86%)` stays.
+- **A clear mask through 70% of the writing box is dropped.** So is `linear-gradient(black, transparent 0)`. `60%` still reads. `black, transparent` still fades the other way and stays. A solid mask stays.
+- **A top window of 12px on the writing box is dropped.** `rect(0px 800px 8px 0px)` and `12px` miss the line. `16px` still shows it. A `14px` window on the paragraph stays. An ellipse stays.
+- **An indent of 796px, with no wrap, is dropped.** `780px` and `788px` still leave a scrap of T. `calc(100% + 28px)` is the same 796px. `calc(100%)` and `calc(100% + 20px)` still leave The.
+- **A sheet-coloured strike of 18px is dropped.** `line-through 18px #221e1a` on the writing, including a thickness and a colour split across the rule. `16px` still leaves scraps. A red strike stays. `.note` stays.
+- **A short row on a page that already clips is dropped.** `.paper-body` already hides overflow, so a row under 28px blanks the line even when the add-on does not say so. `28px` still reads. A short row on the writing with no clip stays.
+
+Colour stays. zoom 0.2 stays. opacity 0.12 stays. scaleY(0.5) stays. font-size 8px stays. contrast(0) stays. `translateX(-55%)` still leaves e. `translateX(99%)` still leaves The. `translateY(-100%)` stays. `padding-left: 100%` still stacks a column. `line-height: 0` stays. `font-size-adjust: 0.03` stays. `font-size-adjust: from-font 0` does not change the face, and stays.
+
+Windows installer: not rebuilt in this sandbox. The installer on the releases page stays the newest published setup until the Windows workflow publishes 1.9.120.
+
+Play bundle: unchanged, versionName `1.0.3`, versionCode `4`. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.119 — The first screen still has the writing
 
 Released 8 December 2026.

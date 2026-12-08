@@ -3384,6 +3384,8 @@ function rectHides(inner: string, hidden?: Set<string>): boolean {
     (right.unit === "%" && right.n >= 50 && (left.unit === "%" ? right.n - left.n >= 50 : (left.unit === "px" || left.unit === "") && left.n <= 16)) ||
     ((right.unit === "px" || right.unit === "") && (left.unit === "px" || left.unit === "") && right.n - left.n >= 80);
   if ((writingGlyph() || activePaint || activePage) && heightPx != null && heightPx > 0 && heightPx <= 13 && wide) return true;
+  // The writing box is padded. A top window of 12px still misses the line. 16px shows it. The paragraph keeps the 13px rule above.
+  if (activeBoxWindow && heightPx != null && heightPx > 0 && heightPx <= 12 && wide && (topPx == null || topPx <= 2)) return true;
   const asPct = (edge: { n: number; unit: string }) => {
     if (edge.unit === "%") return edge.n;
     if (edge.n === 0 && (edge.unit === "" || edge.unit === "px")) return 0;
@@ -5080,12 +5082,14 @@ function colorMissesDesk(token: string): boolean {
   return DESK_SHEETS.some((paper) => contrastVs(rgb[0], rgb[1], rgb[2], paper) < 1.95);
 }
 
-/** A colour that is the dark sheet itself, inherited from a box around the writing. #1c1917 is three channels off that sheet and still stays. Cream is the ink, so it stays. */
+/** A colour that is the dark sheet itself, inherited from a box around the writing. The raised sheet drops a colour within four channels: oklch(0.22 0.01 60) and oklab(0.24 0.01 0.01) paint the line out. #1c1917 is six off that sheet, and three off the desk, and still stays. #2a2420 still paints. The other dark sheets still stop at two channels. Cream is the ink, so it stays. */
 function colorSitsOnSheet(token: string): boolean {
   const rgb = resolvedInk(token.replace(/!important/gi, "").trim());
   if (!rgb) return false;
   const dark = DESK_SHEETS.slice(1);
-  return dark.some((paper) => Math.max(Math.abs(rgb[0] - paper[0]), Math.abs(rgb[1] - paper[1]), Math.abs(rgb[2] - paper[2])) <= 2);
+  const raised = dark[0];
+  if (raised && Math.max(Math.abs(rgb[0] - raised[0]), Math.abs(rgb[1] - raised[1]), Math.abs(rgb[2] - raised[2])) <= 4) return true;
+  return dark.slice(1).some((paper) => Math.max(Math.abs(rgb[0] - paper[0]), Math.abs(rgb[1] - paper[1]), Math.abs(rgb[2] - paper[2])) <= 2);
 }
 function stripSlashAlpha(token: string): string {
   const t = token.trim();
@@ -5735,6 +5739,8 @@ let pluginSheetInk = false;
 let editorNowrap = false;
 let editorStrokePx = 0;
 let editorStrokeSheet = false;
+/** A rect on the padded writing box, not on the paragraph. */
+let activeBoxWindow = false;
 const editorBoxUnion = new Map<string, { inlineClip: boolean; blockClip: boolean; inkClip: boolean }>();
 /** True when the add-on itself positions a box. A percent band then belongs to that box. Otherwise it belongs to the sheet. */
 let bandPositioned = false;
@@ -13732,7 +13738,7 @@ function declNowrap(part: string): boolean {
   return false;
 }
 
-/** 800px of indent, with the line forbidden to wrap, leaves the sheet blank. 760px still leaves The. 110% is blank. 100% still leaves The. An indent with no nowrap still wraps onto the next line. */
+/** 796px of indent, with the line forbidden to wrap, leaves the sheet blank. 780px and 788px still leave a scrap of T. 110% is blank. 100% and calc(100%) still leave The. calc(100% + 20px) is 788px of the open line and still leaves that scrap. calc(100% + 28px) is 796px and does not. An indent with no nowrap still wraps onto the next line. */
 function declIndentClears(part: string): boolean {
   const piece = pieceProp(part);
   if (!piece || piece.prop !== "text-indent") return false;
@@ -13742,8 +13748,20 @@ function declIndentClears(part: string): boolean {
     const n = Number(pct[1]);
     return Number.isFinite(n) && n >= 110;
   }
+  const mixed = sheetContentPx(token);
+  if (mixed != null) return mixed >= 796;
   const px = boxLengthPx(token);
-  return px != null && px >= 800;
+  return px != null && px >= 796;
+}
+
+/** 100% of the open line is the sheet minus the page pad, 768px. A lone percent is not this. */
+function sheetContentPx(token: string): number | null {
+  if (!token.includes("%")) return null;
+  const swapped = token.replace(/([0-9]*\.?[0-9]+)%/g, (_, n) => `${(Number(n) * 7.68).toFixed(4)}px`);
+  const compact = swapped.replace(/\s+/g, "");
+  const parsed = parseMathSum(compact, 0);
+  if (!parsed || parsed.i !== compact.length) return null;
+  return lengthQtyPx(parsed);
 }
 
 /** Padding-left of 100% with a clip blanks the line. 99% and 98% still leave a column of letters. 97% still wraps The, qui, bro. */
@@ -13893,6 +13911,47 @@ function gridRowUnder(val: string, limit: number): boolean {
   const px = lengthDeskPx(track) ?? viewportDeskPx(track);
   return px != null && px >= 0 && px < limit;
 }
+/** A sheet-coloured line-through of 18px paints the letters out. 16px still leaves scraps of the line. A red strike stays. */
+function sheetStrikeHides(raw: string): boolean {
+  const tokens = splitTopWords(raw.replace(/!important/gi, "")).filter(Boolean);
+  if (!tokens.some((token) => /^line-through$/i.test(token))) return false;
+  let px = 0;
+  let sheet = false;
+  for (const token of tokens) {
+    const n = strokePaintPx(token);
+    if (n != null) px = Math.max(px, n);
+    if (editorSurfaceColorHides(token)) sheet = true;
+  }
+  return sheet && px >= 18;
+}
+
+function ruleHasSheetStrike(decls: string[]): boolean {
+  let px = 0;
+  let sheet = false;
+  let strike = false;
+  for (const part of decls) {
+    const piece = pieceProp(part);
+    if (!piece) continue;
+    if ((piece.prop === "text-decoration-line" || piece.prop === "text-decoration") && /\bline-through\b/i.test(piece.val)) strike = true;
+    if (piece.prop === "text-decoration-thickness" || piece.prop === "text-decoration") {
+      for (const token of splitTopWords(piece.val.replace(/!important/gi, ""))) {
+        const n = strokePaintPx(token);
+        if (n != null) px = Math.max(px, n);
+      }
+    }
+    if ((piece.prop === "text-decoration-color" || piece.prop === "text-decoration") && editorSurfaceColorHides(piece.val)) sheet = true;
+    if (piece.prop === "text-decoration" && sheetStrikeHides(piece.val)) return true;
+  }
+  return strike && sheet && px >= 18;
+}
+
+function declSheetStrikePart(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece) return false;
+  if (piece.prop === "text-decoration") return sheetStrikeHides(piece.val);
+  return piece.prop === "text-decoration-thickness";
+}
+
 
 function declGridRowShort(part: string): boolean {
   const piece = pieceProp(part);
@@ -13991,6 +14050,20 @@ function rewriteScope(selector: string, parentSel: string | null): string {
   return selector.replace(/:scope\b/gi, repl);
 }
 
+/** A clear band through 70% of the writing box takes the line. 60% still reads. black, transparent 0 closes the window at the top. black, transparent still fades the other way and stays. */
+function boxMaskBand(value: string): boolean {
+  const grads = namedFunctionCalls(value, ["linear-gradient", "-webkit-linear-gradient"]);
+  return grads.some((grad) => {
+    const inner = stripGradientDirection(grad.inner).trim();
+    const band = /^transparent(?:\s+0%?)?\s+([0-9.]+)%/i.exec(inner);
+    if (band) {
+      const n = Number(band[1]);
+      if (Number.isFinite(n) && n >= 70) return true;
+    }
+    return /^(?:#[0-9a-f]{3,8}|black)\s*,\s*transparent\s+0(?:px|%)?\s*$/i.test(inner);
+  });
+}
+
 /** The box around the open line. A width of 200px still shows the line. A width under 12px does not. opacity 0.12 stays. scaleY(0.5) stays. zoom 0.2 stays. display:none does not. A clip that blanks the line does not. contain:strict does not. all:initial does not. font-size-adjust under 0.03 does not. 0.03 still reads. */
 function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string>, ink: boolean): boolean {
   const piece = pieceProp(part);
@@ -14001,7 +14074,15 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   if (ink && prop === "overflow-clip-margin") return overflowClipMarginHides(piece.val);
   if (prop === "display") return valueCanHide(piece.val, hidden, (raw) => /\bnone\b/i.test(raw.replace(/!important/gi, "")));
   if ((hidden as HideVars).gridRowClip && (prop === "grid-template-rows" || prop === "grid-template") && firstRowZero(piece.val)) return true;
-  if (prop === "clip-path" || prop === "-webkit-clip-path") return clipHides(piece.val, hidden);
+  if (prop === "clip-path" || prop === "-webkit-clip-path") {
+    const prev = activeBoxWindow;
+    activeBoxWindow = true;
+    try {
+      return clipHides(piece.val, hidden);
+    } finally {
+      activeBoxWindow = prev;
+    }
+  }
   if (prop === "-webkit-text-security" || prop === "text-security") {
     return valueCanHide(piece.val, hidden, (raw) => /^(?:disc|circle|square)$/i.test(raw.replace(/!important/gi, "").trim()));
   }
@@ -14012,6 +14093,7 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   }
   if (prop === "font-size-adjust") return valueCanHide(piece.val, hidden, boxAspectBlank);
   if (prop === "-webkit-text-stroke" || prop === "text-stroke") return sheetStrokeHides(piece.val);
+  if (prop === "text-decoration") return sheetStrikeHides(piece.val);
   if (declarationUsesHidingAnim(part, anims)) return true;
   if (prop === "-webkit-text-fill-color" || prop === "text-fill-color") {
     return valueCanHide(piece.val, hidden, (raw) => {
@@ -14127,8 +14209,12 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
     const px = boxLengthPx(left);
     return boxPercentLeft(left) || boxShiftInline(left) || (px != null && px >= 780);
   }
-  if (prop === "mix-blend-mode") return ink && valueCanHide(piece.val, hidden, (raw) => /^(?:darken|color|hue|saturation)$/i.test(raw.replace(/!important/gi, "").trim()));
-  if (prop === "mask" || prop === "mask-image" || prop === "-webkit-mask" || prop === "-webkit-mask-image") return maskHides(piece.val, hidden);
+  if (prop === "mix-blend-mode") {
+    const plain = (raw: string) => raw.replace(/!important/gi, "").trim();
+    if (ink && valueCanHide(piece.val, hidden, (raw) => /^(?:darken|color|hue|saturation|multiply)$/i.test(plain(raw)))) return true;
+    return valueCanHide(piece.val, hidden, (raw) => /^multiply$/i.test(plain(raw)));
+  }
+  if (prop === "mask" || prop === "mask-image" || prop === "-webkit-mask" || prop === "-webkit-mask-image") return maskHides(piece.val, hidden) || boxMaskBand(piece.val);
   if (prop === "z-index") {
     const n = Number(piece.val.replace(/!important/gi, "").trim());
     return Number.isFinite(n) && n < 0;
@@ -14165,6 +14251,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
   const nowrapLine = box && (decls.some((part) => declNowrap(part)) || editorNowrap);
   const sheetStrokeRule = box && (ruleHasSheetStroke(decls) || (editorStrokeSheet && editorStrokePx >= 2));
   const flexGone = box && /\.flex-1\b/i.test(selfSel ?? "") && flexColumnCollapses(decls);
+  const sheetStrikeRule = box && ruleHasSheetStrike(decls);
   let out = "";
   let emittedLine = false;
   for (const chunk of chunks) {
@@ -14189,11 +14276,12 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       if (union.inlineClip && ink && declInlineUnder(chunk.text, 12)) continue;
       if (union.blockClip && declBlockGone(chunk.text)) continue;
       if (union.inkClip && ink && declUnder(chunk.text, 28, false)) continue;
-      if ((writingClip || (union.inkClip && ink)) && declGridRowShort(chunk.text)) continue;
+      if ((writingClip || (union.inkClip && ink) || editorPageClips(selfSel)) && declGridRowShort(chunk.text)) continue;
       if (flexGone && declFlexPart(chunk.text)) continue;
       if (nowrapLine && declIndentClears(chunk.text)) continue;
       if ((inlineClip || writingInline || (union.inlineClip && ink)) && (declPadColumn(chunk.text) || declPadLeftBlank(chunk.text) || declPadInlineStartBlank(chunk.text))) continue;
       if (sheetStrokeRule && declSheetStrokePart(chunk.text)) continue;
+      if (sheetStrikeRule && declSheetStrikePart(chunk.text)) continue;
       if (bodyShort && declUnder(chunk.text, 48, false)) continue;
       if (frameShort && declUnder(chunk.text, 48, true)) continue;
       if (sheetShort && declSheetShort(chunk.text)) continue;
