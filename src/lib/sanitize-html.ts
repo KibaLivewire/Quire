@@ -3286,7 +3286,7 @@ function clipHides(value: string, hidden: Set<string>, seen?: Set<string>): bool
       const bottomN = asPct(bottom);
       const across = leftN != null && rightN != null ? 100 - leftN - rightN : null;
       const down = topN != null && bottomN != null ? 100 - topN - bottomN : null;
-      if ((activePaint || activeInk) && !activeStar && down != null && down > 0 && down < 50) return true;
+      if ((activePaint || activeInk || activeBoxWindow) && !activeStar && down != null && down > 0 && down < 50) return true;
       if (writingLeftToken(sides[3] ?? "")) return true;
       // 38% of the line leaves page. off. 39% still leaves a scrap of page. A star already stops at 30%.
       if ((writingGlyph() || activeInk) && !activeStar && across != null && across >= 0 && across <= 38 && (down == null || down >= 50)) return true;
@@ -8981,9 +8981,10 @@ function scrubHideBody(body: string, hidden: Set<string>, anims: Set<string> = n
   const extra = deskExtraDrops(parts, hidden);
   const turned = turnedClip(parts, hidden);
   const filled = borderFills(parts);
+  const clippedRow = activeEditorLine && parts.some((part) => declOverflowClips(part)) && parts.some((part) => declGridRowShort(part));
   return parts
     .map((part) => softenMaskShorthand(part, hidden))
-    .filter((part) => part && !declarationHidesFor(part, hidden, profiles) && !declarationUsesHidingAnim(part, anims) && !pair(part) && !stroke(part) && !decor(part) && !paintPairDrops(part, hidden) && !sliverDrops(part, hidden, scope) && !(flat && (isBoxClip(part) || isBoxZeroFor(part, hidden, profiles) || isPageSliver(part))) && !paintPieceDrops(part, hidden, profiles, paint) && !maskZeroDrops(part, hidden, mask) && !parkedMaskDrops(part, parked) && !maskStripDrops(part, strip, hidden) && !maskShiftDrops(part, parkedOff) && !flexPieceDrops(part, hidden, flexOn) && !containSizeDrops(part, sizeClip) && !outline(part) && !border(part) && !column(part) && !extra(part) && !measuredPairDrops(part, hidden, turned, filled))
+    .filter((part) => part && !declarationHidesFor(part, hidden, profiles) && !declarationUsesHidingAnim(part, anims) && !pair(part) && !stroke(part) && !decor(part) && !paintPairDrops(part, hidden) && !sliverDrops(part, hidden, scope) && !(flat && (isBoxClip(part) || isBoxZeroFor(part, hidden, profiles) || isPageSliver(part))) && !paintPieceDrops(part, hidden, profiles, paint) && !maskZeroDrops(part, hidden, mask) && !parkedMaskDrops(part, parked) && !maskStripDrops(part, strip, hidden) && !maskShiftDrops(part, parkedOff) && !flexPieceDrops(part, hidden, flexOn) && !containSizeDrops(part, sizeClip) && !outline(part) && !border(part) && !column(part) && !extra(part) && !measuredPairDrops(part, hidden, turned, filled) && !(clippedRow && declGridRowShort(part)))
     .join("; ");
 }
 
@@ -13365,10 +13366,10 @@ function boxLengthPx(token: string): number | null {
   return lengthDeskPx(plain) ?? viewportDeskPx(plain);
 }
 
-/** translateY(-60px) parks the line above the sheet. -55px still reads. 760px walks it off the first screen. 700px still shows it. */
+/** translateY(-58px) parks the line above the sheet. -57px and -56px still read. 760px walks it off the first screen. 700px still shows it. */
 function boxShiftOff(token: string): boolean {
   const px = boxLengthPx(token);
-  return px != null && (px <= -60 || px >= 760);
+  return px != null && (px <= -58 || px >= 760);
 }
 
 /** padding-top of 98vh or 800px walks the line off this screen. 96vh and 90vh and 700px still show it. */
@@ -13430,10 +13431,10 @@ function boxPercentOff(token: string): boolean {
   return Number.isFinite(n) && (n >= 100 || n <= -100);
 }
 
-/** -340px leaves ge. -320px still leaves page. -7vw still shows the line. A shift of the whole line, or of the whole screen, does not. */
+/** -340px leaves ge. -320px still leaves page. -7vw still shows the line. 790px is a speck. 780px still leaves T. */
 function boxShiftInline(token: string): boolean {
   const px = boxLengthPx(token);
-  if (px != null && (px <= -340 || px >= 1100)) return true;
+  if (px != null && (px <= -340 || px >= 790)) return true;
   return boxPercentOff(token);
 }
 
@@ -13610,7 +13611,7 @@ function boxMatrixHides(val: string, hidden: Set<string>): boolean {
       [a, b, c, d, tx, ty] = [nums[0] ?? null, nums[1] ?? null, nums[4] ?? null, nums[5] ?? null, nums[12] ?? null, nums[13] ?? null];
     }
     if (tx != null && (tx <= -340 || tx >= 490)) return true;
-    if (ty != null && (ty <= -60 || ty >= 760)) return true;
+    if (ty != null && (ty <= -58 || ty >= 760)) return true;
     if (a == null || b == null || c == null || d == null) return false;
     const hx = Math.hypot(a, b);
     const hy = Math.hypot(c, d);
@@ -13738,7 +13739,7 @@ function declNowrap(part: string): boolean {
   return false;
 }
 
-/** 796px of indent, with the line forbidden to wrap, leaves the sheet blank. 780px and 788px still leave a scrap of T. 110% is blank. 100% and calc(100%) still leave The. calc(100% + 20px) is 788px of the open line and still leaves that scrap. calc(100% + 28px) is 796px and does not. An indent with no nowrap still wraps onto the next line. */
+/** 790px of indent, with the line forbidden to wrap, leaves the sheet blank. 780px and 788px still leave a scrap of T. 110% is blank. 100% and calc(100%) still leave The. calc(100% + 20px) is 788px of the open line and still leaves that scrap. calc(100% + 24px) is 792px and does not. An indent with no nowrap still wraps onto the next line. */
 function declIndentClears(part: string): boolean {
   const piece = pieceProp(part);
   if (!piece || piece.prop !== "text-indent") return false;
@@ -13749,9 +13750,9 @@ function declIndentClears(part: string): boolean {
     return Number.isFinite(n) && n >= 110;
   }
   const mixed = sheetContentPx(token);
-  if (mixed != null) return mixed >= 796;
+  if (mixed != null) return mixed >= 790;
   const px = boxLengthPx(token);
-  return px != null && px >= 796;
+  return px != null && px >= 790;
 }
 
 /** 100% of the open line is the sheet minus the page pad, 768px. A lone percent is not this. */
@@ -13891,13 +13892,13 @@ function legacyClipHides(val: string): boolean {
   return right - left <= 0 || bottom - top <= 0;
 }
 
-/** -16px eats the open line. -14px and -12px still leave the sentence. A positive margin stays. */
+/** -15px is a hairline of dots, not a sentence. -14px and -12px still leave the sentence. A positive margin stays. */
 function overflowClipMarginHides(val: string): boolean {
   const raw = val.replace(/!important/gi, "");
   const lengths = raw.match(/[+-]?(?:\d+\.?\d*|\.\d+)[a-z%]+/gi) ?? [];
   return lengths.some((token) => {
     const px = lengthDeskPx(token) ?? viewportDeskPx(token);
-    return px != null && px <= -16;
+    return px != null && px <= -15;
   });
 }
 
@@ -13911,7 +13912,7 @@ function gridRowUnder(val: string, limit: number): boolean {
   const px = lengthDeskPx(track) ?? viewportDeskPx(track);
   return px != null && px >= 0 && px < limit;
 }
-/** A sheet-coloured line-through of 18px paints the letters out. 16px still leaves scraps of the line. A red strike stays. */
+/** A sheet-coloured line-through of 17px paints the letters out. 16px still leaves scraps of the line. A red strike stays. */
 function sheetStrikeHides(raw: string): boolean {
   const tokens = splitTopWords(raw.replace(/!important/gi, "")).filter(Boolean);
   if (!tokens.some((token) => /^line-through$/i.test(token))) return false;
@@ -13922,7 +13923,7 @@ function sheetStrikeHides(raw: string): boolean {
     if (n != null) px = Math.max(px, n);
     if (editorSurfaceColorHides(token)) sheet = true;
   }
-  return sheet && px >= 18;
+  return sheet && px >= 17;
 }
 
 function ruleHasSheetStrike(decls: string[]): boolean {
@@ -13942,7 +13943,7 @@ function ruleHasSheetStrike(decls: string[]): boolean {
     if ((piece.prop === "text-decoration-color" || piece.prop === "text-decoration") && editorSurfaceColorHides(piece.val)) sheet = true;
     if (piece.prop === "text-decoration" && sheetStrikeHides(piece.val)) return true;
   }
-  return strike && sheet && px >= 18;
+  return strike && sheet && px >= 17;
 }
 
 function declSheetStrikePart(part: string): boolean {
@@ -14050,7 +14051,7 @@ function rewriteScope(selector: string, parentSel: string | null): string {
   return selector.replace(/:scope\b/gi, repl);
 }
 
-/** A clear band through 70% of the writing box takes the line. 60% still reads. black, transparent 0 closes the window at the top. black, transparent still fades the other way and stays. */
+/** A clear band through 65% of the writing box takes the line. 64% and 60% still read. black, transparent 0 closes the window at the top. black, transparent still fades the other way and stays. */
 function boxMaskBand(value: string): boolean {
   const grads = namedFunctionCalls(value, ["linear-gradient", "-webkit-linear-gradient"]);
   return grads.some((grad) => {
@@ -14058,7 +14059,7 @@ function boxMaskBand(value: string): boolean {
     const band = /^transparent(?:\s+0%?)?\s+([0-9.]+)%/i.exec(inner);
     if (band) {
       const n = Number(band[1]);
-      if (Number.isFinite(n) && n >= 70) return true;
+      if (Number.isFinite(n) && n >= 65) return true;
     }
     return /^(?:#[0-9a-f]{3,8}|black)\s*,\s*transparent\s+0(?:px|%)?\s*$/i.test(inner);
   });
@@ -14185,7 +14186,7 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
     const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
     const px = boxLengthPx(token);
     if (prop === "margin-left" || prop === "margin-inline-start") return boxShiftInline(token) || boxPercentLeft(token) || (px != null && px >= 780);
-    if (prop === "padding-left" || prop === "padding-inline-start") return (px != null && px >= 816);
+    if (prop === "padding-left" || prop === "padding-inline-start") return (px != null && px >= (ink ? 800 : 816));
     return boxShiftInline(token) || boxPercentLeft(token);
   }
   if (prop === "margin-inline" || prop === "inset-inline") {
@@ -14212,7 +14213,7 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   if (prop === "mix-blend-mode") {
     const plain = (raw: string) => raw.replace(/!important/gi, "").trim();
     if (ink && valueCanHide(piece.val, hidden, (raw) => /^(?:darken|color|hue|saturation|multiply)$/i.test(plain(raw)))) return true;
-    return valueCanHide(piece.val, hidden, (raw) => /^multiply$/i.test(plain(raw)));
+    return valueCanHide(piece.val, hidden, (raw) => /^(?:multiply|darken|hue)$/i.test(plain(raw)));
   }
   if (prop === "mask" || prop === "mask-image" || prop === "-webkit-mask" || prop === "-webkit-mask-image") return maskHides(piece.val, hidden) || boxMaskBand(piece.val);
   if (prop === "z-index") {
@@ -14276,7 +14277,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       if (union.inlineClip && ink && declInlineUnder(chunk.text, 12)) continue;
       if (union.blockClip && declBlockGone(chunk.text)) continue;
       if (union.inkClip && ink && declUnder(chunk.text, 28, false)) continue;
-      if ((writingClip || (union.inkClip && ink) || editorPageClips(selfSel)) && declGridRowShort(chunk.text)) continue;
+      if ((writingClip || (union.inkClip && ink)) && declGridRowShort(chunk.text)) continue;
       if (flexGone && declFlexPart(chunk.text)) continue;
       if (nowrapLine && declIndentClears(chunk.text)) continue;
       if ((inlineClip || writingInline || (union.inlineClip && ink)) && (declPadColumn(chunk.text) || declPadLeftBlank(chunk.text) || declPadInlineStartBlank(chunk.text))) continue;

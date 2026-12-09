@@ -1,3 +1,29 @@
+# Quire 1.9.121 — The first screen still has the writing
+
+Released 9 December 2026.
+
+The writing is unchanged. 1.9.120 dropped multiply on the open page, a colour within four channels of the sheet, a clear mask through 70%, a top window of 12px, an indent of 796px, and a sheet-coloured strike of 18px. Scored again on the dark desk. A rule that still shows the sentence stays. A letter that still paints stays. A dim line that still reads stays.
+
+- **Darken and hue on the open page are dropped.** `mix-blend-mode: darken` and `hue` on the page, the sheet, the shell, and the frame leave a blank. `color`, `saturation`, and `luminosity` still read. `.note` stays.
+- **An indent of 790px, with no wrap, is dropped.** `788px` still leaves a scrap of T. `calc(100% + 24px)` is the same walk off the line. `calc(100% + 20px)` still leaves The.
+- **A sheet-coloured strike of 17px is dropped.** `16px` still leaves scraps. A red strike stays. `.note` stays.
+- **A clear mask through 65% of the writing box is dropped.** `64%` and `60%` still read. `black, transparent` still fades the other way and stays.
+- **A shift of -58px up is dropped.** `translateY(-58px)`, and the same matrix, leave only the tops of the letters. `-57px` and `-56px` still read.
+- **A clip margin of -15px is dropped on the writing.** It is a hairline of dots, not a sentence. `-14px` still leaves the sentence.
+- **800px of padding on the writing is dropped.** The page still shows `812px`. `760px` still leaves a letter.
+- **A left shift of 790px is dropped.** `780px` still leaves T.
+- **A clip that leaves less than half the writing box is dropped.** `inset(0 0 60% 0)` is only the tops. `inset(0 0 50% 0)` still reads. `inset(40% 0 0 0)` still reads.
+- **A short row on the open line, when that line clips, is dropped.** `8px` on the paragraph is a speck. `28px` still reads. A short row with no clip stays.
+- **A short row on the page comes back.** 1.9.120 had dropped a row under 28px on the page. The sentence still shows, so it stays.
+
+Colour stays. `#1c1917` stays. `#1d1916` stays. zoom 0.2 stays. opacity 0.12 stays. scaleY(0.5) stays. font-size 8px stays. contrast(0) stays. `translateX(-55%)` still leaves e. `translateX(99%)` still leaves The. `translateY(-100%)` stays. `padding-left: 100%` still stacks a column. `line-height: 0` stays. `font-size-adjust: 0.03` stays.
+
+Windows installer: not rebuilt in this sandbox. The installer on the releases page stays the newest published setup until the Windows workflow publishes 1.9.121. The newest published release is 1.9.118.
+
+Play bundle: unchanged, versionName `1.0.3`, versionCode `4`. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.120 — The first screen still has the writing
 
 Released 8 December 2026.
