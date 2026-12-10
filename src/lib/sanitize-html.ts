@@ -5748,6 +5748,8 @@ let editorNowrap = false;
 let editorStrokePx = 0;
 let editorStrokeSheet = false;
 const editorStrikeBySel = new Map<string, { on: boolean; sheet: boolean; px: number }>();
+/** A nowrap on the open line, including one split into a second rule for the same paragraph. */
+const editorLineNowrap = new Set<string>();
 
 function strikeKey(selector: string): string {
   return selector.trim().replace(/\s+/g, " ").toLowerCase();
@@ -13753,7 +13755,7 @@ function declNowrap(part: string): boolean {
   return false;
 }
 
-/** 790px of indent, with the line forbidden to wrap, leaves the sheet blank. 780px and 788px still leave a scrap of T. 110% is blank. 100% and calc(100%) still leave The. calc(100% + 20px) is 788px of the open line and still leaves that scrap. calc(100% + 24px) is 792px and does not. An indent with no nowrap still wraps onto the next line. */
+/** 790px of indent, with the line forbidden to wrap, leaves the sheet blank. 780px and 788px still leave a scrap of T. 102% is 783px and still leaves that scrap. 103% is 791px and does not. 100% and calc(100%) still leave The. calc(100% + 20px) is 788px of the open line and still leaves that scrap. calc(100% + 24px) is 792px and does not. An indent with no nowrap still wraps onto the next line. */
 function declIndentClears(part: string): boolean {
   const piece = pieceProp(part);
   if (!piece || piece.prop !== "text-indent") return false;
@@ -13761,7 +13763,8 @@ function declIndentClears(part: string): boolean {
   const pct = /^([+-]?\d+(?:\.\d+)?)%$/.exec(token.replace(/\s+/g, ""));
   if (pct?.[1]) {
     const n = Number(pct[1]);
-    return Number.isFinite(n) && n >= 110;
+    // 100% of the open line is 768px. The same 790px line decides the percent.
+    return Number.isFinite(n) && n * 7.68 >= 790;
   }
   const mixed = sheetContentPx(token);
   if (mixed != null) return mixed >= 790;
@@ -14301,10 +14304,39 @@ function selectorOpensLine(selector: string): boolean {
   return splitCombinators(plain.replace(/\s+/g, " ")).some((step) => compoundHasEditorClass(step.compound));
 }
 
+function lineNowrapKey(selector: string): string {
+  return selector.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function lineSelectorIsNowrap(selector: string | null): boolean {
+  if (!selector) return false;
+  return splitSelectorList(selector).some((part) => editorLineNowrap.has(lineNowrapKey(part)));
+}
+
+/** ::first-line on the open page paints the sentence. A sheet colour or a clear colour there is a blank line. A red first line still reads. #1c1917 still reads. canvas on the first line does not take the ink, and stays. .note stays. */
+function editorFirstLineSelector(selector: string | null): boolean {
+  if (!selector) return false;
+  return splitSelectorList(selector).some((part) => {
+    const base = firstLineSelector(part);
+    if (base == null) return false;
+    return editorBoxSelector(base) || editorInkSelector(base) || editorLineSelector(base);
+  });
+}
+
+function declFirstLineSheetColor(part: string): boolean {
+  const piece = pieceProp(part);
+  if (!piece || piece.prop !== "color") return false;
+  const plain = piece.val.replace(/!important/gi, "").trim();
+  return pieceIsClearColor(plain) || colorSitsOnSheet(plain);
+}
+
 function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, line = false, fromBox = false, box = false, ink = false, anims: Set<string> = new Set(), parentSel: string | null = null, selfSel: string | null = null, ctx = ""): string {
   const chunks = partitionCssBody(body);
   const decls = chunks.filter((chunk): chunk is { kind: "decl"; text: string } => chunk.kind === "decl").map((chunk) => chunk.text);
-  const keptLine = line && decls.length ? withOpenLine(() => scrubHideBody(decls.join(";"), hidden, anims, [], { body: false, whole: false })) : "";
+  const lineNowrap = line && (decls.some((part) => declNowrap(part)) || lineSelectorIsNowrap(selfSel));
+  const lineDecls = lineNowrap ? decls.filter((part) => !declIndentClears(part)) : decls;
+  const keptLine = line && lineDecls.length ? withOpenLine(() => scrubHideBody(lineDecls.join(";"), hidden, anims, [], { body: false, whole: false })) : "";
+  const firstLineInk = editorFirstLineSelector(selfSel);
   const backPair = decls.some((part) => isBackHidden(part)) && decls.some((part) => isBackTurn(part, hidden));
   const clipSize = box && (editorPageClips(selfSel) || decls.some((part) => declOverflowClips(part)));
   const inlineClip = box && decls.some((part) => declOverflowClipsInline(part));
@@ -14349,6 +14381,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       if (sheetBox && declGridRowShort(chunk.text, 56)) continue;
       if (flexGone && declFlexPart(chunk.text)) continue;
       if (nowrapLine && declIndentClears(chunk.text)) continue;
+      if (firstLineInk && declFirstLineSheetColor(chunk.text)) continue;
       if ((inlineClip || writingInline || (union.inlineClip && ink)) && (declPadColumn(chunk.text) || declPadLeftBlank(chunk.text) || declPadInlineStartBlank(chunk.text))) continue;
       if (sheetStrokeRule && declSheetStrokePart(chunk.text)) continue;
       if (sheetStrikeRule && declSheetStrikePart(chunk.text)) continue;
@@ -14477,6 +14510,7 @@ function editorUnionFlags(ctx: string, selector: string | null): { inlineClip: b
 /** A clip, a nowrap, or a sheet stroke split across two rules for the same box is still that hide. */
 function collectEditorBoxUnions(css: string) {
   editorNowrap = false;
+  editorLineNowrap.clear();
   editorStrokePx = 0;
   editorStrokeSheet = false;
   editorStrikeBySel.clear();
@@ -14561,6 +14595,14 @@ function collectEditorBoxUnions(css: string) {
             if (editorInkSelector(part)) flags.inkClip = true;
           }
           editorBoxUnion.set(key, flags);
+        }
+      }
+      if (selector && editorLineSelector(selector)) {
+        const lineDecls = partitionCssBody(inner).flatMap((chunk) => (chunk.kind === "decl" ? [chunk.text] : []));
+        if (lineDecls.some((part) => declNowrap(part))) {
+          for (const part of splitSelectorList(selector)) {
+            if (editorLineSelector(part)) editorLineNowrap.add(lineNowrapKey(part));
+          }
         }
       }
       if (inner.includes("{")) walk(inner, ctx);

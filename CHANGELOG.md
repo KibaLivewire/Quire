@@ -1,3 +1,20 @@
+# Quire 1.9.123 — The first screen still has the writing
+
+Released 10 December 2026.
+
+The writing is unchanged. 1.9.122 dropped color and saturation on the open page, a page dim under brightness 0.25, invert(1) on the page box, the paper colour as a variable, a split sheet strike of 22px, a shift of -56%, bottom 100%, a legacy clip through 24px, a corner triangle of 36%, a short radial mask, a sheet row under 56px, and a quarter turn of the page box. Scored again on the dark desk. A rule that still shows the sentence stays. A letter that still paints stays. A dim line that still reads stays.
+
+- **A sheet-coloured first line is dropped.** `::first-line` on the writing, the page, the sheet, the frame, and the shell, including `:is()`, paints the sentence in the sheet colour or in transparent. A red first line stays. `#1c1917` stays. `canvas` stays. `font-size: 0` on the first line does not move the sentence, and stays. `.note` stays.
+- **A nowrap indent of 103% is dropped.** `102%` is 783px and still leaves a scrap. `103%` is 791px and leaves the page blank, on the writing and on the open line, including when nowrap sits in the other rule. `100%` still leaves The. `calc(100% + 20px)` still leaves a scrap.
+
+Colour stays. `#1c1917` stays. zoom 0.2 stays. opacity 0.12 stays. scaleY(0.5) stays. font-size 8px stays. contrast(0) stays. `translateX(-55%)` still leaves a scrap. `translateY(-57px)` still reads. `padding-left: 100%` still stacks a column.
+
+Windows installer: not rebuilt in this sandbox. The installer on the releases page stays the newest published setup until the Windows workflow publishes 1.9.123. The newest published release is 1.9.118.
+
+Play bundle: unchanged, versionName `1.0.3`, versionCode `4`. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.122 — The first screen still has the writing
 
 Released 10 December 2026.
