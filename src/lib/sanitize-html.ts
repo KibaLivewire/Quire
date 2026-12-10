@@ -1387,7 +1387,7 @@ function maskWindowCloses(inner: string): number | null {
 function maskRadialSliver(value: string): boolean {
   const stack = activeRepeat && activeDivs >= 2;
   const page = (activePage && !activePaint) || activeRoot;
-  const writing = (activePaint || activeInk) && !activeStar && !page && !stack;
+  const writing = (activePaint || activeInk || activeBoxWindow) && !activeStar && !page && !stack;
   if (!activeStar && !page && !stack && !writing) return false;
   const grads = namedFunctionCalls(value, ["repeating-radial-gradient", "-webkit-radial-gradient", "radial-gradient"]);
   return grads.some((grad) => {
@@ -1442,7 +1442,7 @@ function coloredStop(token: string): boolean {
 function maskConicSliver(value: string): boolean {
   const stack = activeRepeat && activeDivs >= 2;
   const page = (activePage && !activePaint) || activeRoot;
-  const writing = (activePaint || activeInk) && !activeStar && !page && !stack;
+  const writing = (activePaint || activeInk || activeBoxWindow) && !activeStar && !page && !stack;
   if (!activeStar && !page && !stack && !writing) return false;
   const grads = namedFunctionCalls(value, ["repeating-conic-gradient", "conic-gradient"]);
   return grads.some((grad) => conicSweepHides(grad.inner));
@@ -2868,6 +2868,14 @@ function polygonPercents(inner: string): { minX: number; minY: number; maxY: num
   return { minX: Math.min(...xs), minY: Math.min(...ys), maxY: Math.max(...ys), spanX: Math.max(...xs) - Math.min(...xs) };
 }
 
+/** A corner triangle of 36% or less misses the open line. 30% is a blank. 45% still leaves ink. */
+function polygonCornerMisses(inner: string): boolean {
+  if (!activeBoxWindow && !writingGlyph() && !(activePage && !activeRoot)) return false;
+  const box = polygonPercents(inner);
+  if (!box || box.minX > 0.02 || box.minY > 0.02) return false;
+  return box.spanX <= 0.36 + 1e-6 && box.maxY <= 0.36 + 1e-6;
+}
+
 /** A polygon that keeps only the top of the stack covers the line. 20% on a stack of divs does. 22% still leaves it. On a star, 45% does. 50% still leaves it. On the writing, 40% is a sliver. 45% still shows the sentence. */
 function polygonTopBand(inner: string): boolean {
   const limit = activeStar ? 0.45 : activeRepeat && activeDivs >= 6 ? 0.2 : writingGlyph() ? 0.4 : 0;
@@ -3256,7 +3264,7 @@ function clipHides(value: string, hidden: Set<string>, seen?: Set<string>): bool
       if (call.name === "rect") return rectHides(call.inner, hidden);
       if (call.name === "polygon") {
         const inner = filledCss(call.inner, hidden);
-        return polygonAreaZero(inner) || coordSpanHides(inner) || polygonStrips(inner) || polygonTopBand(inner) || polygonCutsTop(inner) || polygonLeftCut(inner) || polygonBottoms(inner) || polygonShortWindow(inner) || polygonLeftWindow(inner);
+        return polygonAreaZero(inner) || coordSpanHides(inner) || polygonStrips(inner) || polygonTopBand(inner) || polygonCutsTop(inner) || polygonLeftCut(inner) || polygonBottoms(inner) || polygonShortWindow(inner) || polygonLeftWindow(inner) || polygonCornerMisses(inner);
       }
       if (call.name === "path") return pathHides(call.inner);
       if (call.name === "shape") {
@@ -5739,6 +5747,11 @@ let pluginSheetInk = false;
 let editorNowrap = false;
 let editorStrokePx = 0;
 let editorStrokeSheet = false;
+const editorStrikeBySel = new Map<string, { on: boolean; sheet: boolean; px: number }>();
+
+function strikeKey(selector: string): string {
+  return selector.trim().replace(/\s+/g, " ").toLowerCase();
+}
 /** A rect on the padded writing box, not on the paragraph. */
 let activeBoxWindow = false;
 const editorBoxUnion = new Map<string, { inlineClip: boolean; blockClip: boolean; inkClip: boolean }>();
@@ -13351,6 +13364,7 @@ const SHEET_FACE = /^(?:canvas|window|menu|infobackground|appworkspace|backgroun
 function editorSurfaceColorHides(raw: string): boolean {
   const plain = raw.replace(/!important/gi, "").trim();
   if (!plain || /^(?:inherit|initial|unset|revert|revert-layer|currentcolor)$/i.test(plain)) return false;
+  if (/^var\(\s*--color-paper(?:-raised|-inset)?\s*\)$/i.test(plain.replace(/\s+/g, ""))) return true;
   if (pieceIsClearColor(plain) || colorSitsOnSheet(plain)) return true;
   if (SHEET_FACE.test(plain)) return true;
   const hit = /^light-dark\(([\s\S]*)\)$/i.exec(plain);
@@ -13716,7 +13730,6 @@ function collectEditorBoxPerspectives(css: string): number[] {
   return found;
 }
 
-/** A shift of -60% walks the open line off the sheet. -50% still leaves page. calc(-60%) is the same shift. */
 function percentNumber(token: string): number | null {
   const plain = token.replace(/!important/gi, "").replace(/\s+/g, "");
   const pct = /^([+-]?\d+(?:\.\d+)?)%$/.exec(plain) ?? /^calc\(([+-]?\d+(?:\.\d+)?)%\)$/i.exec(plain);
@@ -13725,9 +13738,10 @@ function percentNumber(token: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** -56% walks the open line off the sheet. -55% still leaves a scrap. calc(-56%) is the same shift. */
 function boxPercentLeft(token: string): boolean {
   const n = percentNumber(token);
-  return n != null && n <= -60;
+  return n != null && n <= -56;
 }
 
 function declNowrap(part: string): boolean {
@@ -13889,7 +13903,9 @@ function legacyClipHides(val: string): boolean {
   const right = nums[1] ?? 0;
   const bottom = nums[2] ?? 0;
   const left = nums[3] ?? 0;
-  return right - left <= 0 || bottom - top <= 0;
+  if (right - left <= 0 || bottom - top <= 0) return true;
+  // A window that ends at 24px is the tops, or nothing. 32px still reads.
+  return top <= 2 && bottom <= 24;
 }
 
 /** -15px is a hairline of dots, not a sentence. -14px and -12px still leave the sentence. A positive margin stays. */
@@ -13954,13 +13970,13 @@ function declSheetStrikePart(part: string): boolean {
 }
 
 
-function declGridRowShort(part: string): boolean {
+function declGridRowShort(part: string, limit = 28): boolean {
   const piece = pieceProp(part);
   if (!piece) return false;
   let value = piece.val;
   if (piece.prop === "grid-template") value = (value.split("/")[0] ?? value);
   else if (piece.prop !== "grid-template-rows") return false;
-  return gridRowUnder(value, 28);
+  return gridRowUnder(value, limit);
 }
 
 function basisOf(token: string): { px: number; auto: boolean } | null {
@@ -14065,8 +14081,43 @@ function boxMaskBand(value: string): boolean {
   });
 }
 
+/** brightness(0.22) on the page box, which has no paper of its own, leaves no line. brightness(0.25) still reads. The sheet at 0.15 still reads, because the paper turns with the ink. invert(1) on the page box does the same. invert(0.85) still reads. invert(1) on the sheet stays. */
+function pageBodyFilterHides(val: string): boolean {
+  if (functionCallsNamed(val, ["brightness"]).some((inner) => {
+    const amount = filterAmount((splitArgs(inner)[0] ?? inner).replace(/!important/gi, "").trim());
+    return amount != null && amount > 0 && amount < 0.25;
+  })) return true;
+  return functionCallsNamed(val, ["invert"]).some((inner) => {
+    const amount = filterAmount((splitArgs(inner)[0] ?? inner).replace(/!important/gi, "").trim());
+    return amount != null && amount >= 0.9;
+  });
+}
+
+/** rotate(90deg) and rotate(0.25turn) on the page box leave a blank sheet. rotate(80deg) still reads. The writing turned on its side still reads. */
+function pageBodyTurnHides(val: string, hidden: Set<string>): boolean {
+  return namedFunctionCalls(val, ["rotate"]).some((call) => {
+    const deg = angleDegrees(call.inner, hidden);
+    if (deg == null) return false;
+    const m = ((deg % 180) + 180) % 180;
+    return Math.abs(m - 90) <= 4;
+  });
+}
+
+/** mask-size: 0 0 paints nothing. A 20px window still reads. */
+function maskSizeBlank(val: string): boolean {
+  const raw = val.replace(/!important/gi, "").trim();
+  if (!raw || /^(?:auto|cover|contain)$/i.test(raw)) return false;
+  const tokens = splitTopWords(raw).filter((token) => !/^(?:auto|cover|contain)$/i.test(token));
+  if (!tokens.length) return false;
+  return tokens.some((token) => {
+    if (hidesAsZero(token)) return true;
+    const px = lengthDeskPx(token) ?? viewportDeskPx(token);
+    return px != null && Math.abs(px) < 1;
+  });
+}
+
 /** The box around the open line. A width of 200px still shows the line. A width under 12px does not. opacity 0.12 stays. scaleY(0.5) stays. zoom 0.2 stays. display:none does not. A clip that blanks the line does not. contain:strict does not. all:initial does not. font-size-adjust under 0.03 does not. 0.03 still reads. */
-function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string>, ink: boolean): boolean {
+function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string>, ink: boolean, pageBody = false): boolean {
   const piece = pieceProp(part);
   if (!piece) return false;
   const prop = piece.prop;
@@ -14131,7 +14182,7 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   }
   if (prop === "visibility") return valueCanHide(piece.val, hidden, (raw) => /\b(?:hidden|collapse)\b/i.test(raw));
   if (prop === "content-visibility") return valueCanHide(piece.val, hidden, (raw) => /\bhidden\b/i.test(raw));
-  if (prop === "filter" || prop === "-webkit-filter") return boxFilterHides(piece.val) || boxFilterExtra(piece.val, hidden, ink);
+  if (prop === "filter" || prop === "-webkit-filter") return boxFilterHides(piece.val) || boxFilterExtra(piece.val, hidden, ink) || (pageBody && pageBodyFilterHides(piece.val));
   if (prop === "zoom") {
     return splitScaleParts(piece.val.replace(/!important/gi, "")).some((arg) => valueCanHide(arg, hidden, (raw) => {
       const n = scaleNumber(raw);
@@ -14151,6 +14202,7 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
     }));
   }
   if (prop === "transform" || prop === "-webkit-transform") {
+    if (pageBody && pageBodyTurnHides(piece.val, hidden)) return true;
     if (namedFunctionCalls(piece.val, ["translatex", "translate", "translate3d"]).some((call) => boxPercentLeft((splitArgs(call.inner)[0] ?? "").trim()))) return true;
     if (matrixSquashesLine(piece.val, hidden)) return true;
     return boxTransformHides(piece.val, hidden) || boxAxisHides(piece.val, hidden, ink) || matrixFlattens(piece.val, hidden) || (ink && withOpenLine(() => transformAxisHides(piece.val, hidden)));
@@ -14176,6 +14228,11 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
     const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
     const px = boxLengthPx(token);
     return boxWalkOff(token) || boxPercentOff(token) || (px != null && px <= -56);
+  }
+  if (prop === "bottom" || prop === "inset-block-end") {
+    const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
+    const pct = percentNumber(token);
+    if (pct != null && pct >= 100) return true;
   }
   if (prop === "right" || prop === "inset-inline-end") {
     const token = splitTopWords(piece.val.replace(/!important/gi, "")).find(Boolean) ?? "";
@@ -14213,9 +14270,18 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   if (prop === "mix-blend-mode") {
     const plain = (raw: string) => raw.replace(/!important/gi, "").trim();
     if (ink && valueCanHide(piece.val, hidden, (raw) => /^(?:darken|color|hue|saturation|multiply)$/i.test(plain(raw)))) return true;
-    return valueCanHide(piece.val, hidden, (raw) => /^(?:multiply|darken|hue)$/i.test(plain(raw)));
+    return valueCanHide(piece.val, hidden, (raw) => /^(?:multiply|darken|hue|color|saturation)$/i.test(plain(raw)));
   }
-  if (prop === "mask" || prop === "mask-image" || prop === "-webkit-mask" || prop === "-webkit-mask-image") return maskHides(piece.val, hidden) || boxMaskBand(piece.val);
+  if (prop === "mask" || prop === "mask-image" || prop === "-webkit-mask" || prop === "-webkit-mask-image") {
+    const prev = activeBoxWindow;
+    activeBoxWindow = true;
+    try {
+      return maskHides(piece.val, hidden) || boxMaskBand(piece.val);
+    } finally {
+      activeBoxWindow = prev;
+    }
+  }
+  if (prop === "mask-size" || prop === "-webkit-mask-size") return maskSizeBlank(piece.val);
   if (prop === "z-index") {
     const n = Number(piece.val.replace(/!important/gi, "").trim());
     return Number.isFinite(n) && n < 0;
@@ -14246,13 +14312,15 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
   const writingInline = box && ink && decls.some((part) => declOverflowClipsInline(part));
   const union = box ? editorUnionFlags(ctx, selfSel) : { inlineClip: false, blockClip: false, inkClip: false };
   const sheetShort = box && selectorIsSheet(selfSel) && sheetMinCollapsed(decls);
+  const sheetBox = box && selectorIsSheet(selfSel);
   const bodyShort = box && selectorIsBody(selfSel);
   const frameShort = box && selectorIsFrame(selfSel);
   const tinyMask = box && maskWindowDecls(decls);
   const nowrapLine = box && (decls.some((part) => declNowrap(part)) || editorNowrap);
   const sheetStrokeRule = box && (ruleHasSheetStroke(decls) || (editorStrokeSheet && editorStrokePx >= 2));
   const flexGone = box && /\.flex-1\b/i.test(selfSel ?? "") && flexColumnCollapses(decls);
-  const sheetStrikeRule = box && ruleHasSheetStrike(decls);
+  const strikeAcross = editorStrikeBySel.get(strikeKey(selfSel ?? ""));
+  const sheetStrikeRule = box && (ruleHasSheetStrike(decls) || Boolean(strikeAcross && strikeAcross.on && strikeAcross.sheet && strikeAcross.px >= 17));
   let out = "";
   let emittedLine = false;
   for (const chunk of chunks) {
@@ -14278,6 +14346,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       if (union.blockClip && declBlockGone(chunk.text)) continue;
       if (union.inkClip && ink && declUnder(chunk.text, 28, false)) continue;
       if ((writingClip || (union.inkClip && ink)) && declGridRowShort(chunk.text)) continue;
+      if (sheetBox && declGridRowShort(chunk.text, 56)) continue;
       if (flexGone && declFlexPart(chunk.text)) continue;
       if (nowrapLine && declIndentClears(chunk.text)) continue;
       if ((inlineClip || writingInline || (union.inlineClip && ink)) && (declPadColumn(chunk.text) || declPadLeftBlank(chunk.text) || declPadInlineStartBlank(chunk.text))) continue;
@@ -14290,7 +14359,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
         const maskProp = pieceProp(chunk.text);
         if (maskProp && /^(?:-webkit-)?mask(?:-image|-size)?$/.test(maskProp.prop)) continue;
       }
-      if (box && editorBoxDeclDrops(chunk.text, hidden, anims, ink)) continue;
+      if (box && editorBoxDeclDrops(chunk.text, hidden, anims, ink, bodyShort)) continue;
       if (!(paints && editorDeclDrops(chunk.text, hidden))) out += `${chunk.text}; `;
       continue;
     }
@@ -14410,6 +14479,7 @@ function collectEditorBoxUnions(css: string) {
   editorNowrap = false;
   editorStrokePx = 0;
   editorStrokeSheet = false;
+  editorStrikeBySel.clear();
   editorBoxUnion.clear();
   const walk = (body: string, ctx: string) => {
     let i = 0;
@@ -14465,6 +14535,20 @@ function collectEditorBoxUnions(css: string) {
           }
           if ((piece.prop === "-webkit-text-stroke-color" || piece.prop === "text-stroke-color") && editorSurfaceColorHides(piece.val)) editorStrokeSheet = true;
         }
+        const strike = editorStrikeBySel.get(strikeKey(selector)) ?? { on: false, sheet: false, px: 0 };
+        for (const part of decls) {
+          const piece = pieceProp(part);
+          if (!piece) continue;
+          if ((piece.prop === "text-decoration-line" || piece.prop === "text-decoration") && /\bline-through\b/i.test(piece.val)) strike.on = true;
+          if (piece.prop === "text-decoration-thickness" || piece.prop === "text-decoration") {
+            for (const token of splitTopWords(piece.val.replace(/!important/gi, ""))) {
+              const n = strokePaintPx(token);
+              if (n != null) strike.px = Math.max(strike.px, n);
+            }
+          }
+          if ((piece.prop === "text-decoration-color" || piece.prop === "text-decoration") && editorSurfaceColorHides(piece.val)) strike.sheet = true;
+        }
+        if (strike.on || strike.sheet || strike.px > 0) editorStrikeBySel.set(strikeKey(selector), strike);
         const inline = decls.some((part) => declOverflowClipsInline(part));
         const block = decls.some((part) => declOverflowClips(part));
         for (const part of splitSelectorList(selector)) {

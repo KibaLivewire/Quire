@@ -1,3 +1,30 @@
+# Quire 1.9.122 — The first screen still has the writing
+
+Released 10 December 2026.
+
+The writing is unchanged. 1.9.121 dropped darken and hue on the open page, an indent of 790px, a sheet-coloured strike of 17px, a clear mask through 65%, a shift of -58px, a clip margin of -15px, 800px of padding, a left shift of 790px, a clip that leaves less than half the writing, and a short row on the open line. Scored again on the dark desk. A rule that still shows the sentence stays. A letter that still paints stays. A dim line that still reads stays. A scrap that still paints stays. Tops of letters that are not a sentence are a hide.
+
+- **Color and saturation on the open page are dropped.** 1.9.121 kept them as a dim line. On this desk they leave no line. `luminosity`, `overlay`, `color-burn`, `color-dodge`, and `screen` still read. `.note` stays.
+- **A page dim under brightness 0.25 is dropped.** `brightness(0.15)` and `brightness(0.22)` on `.paper-body` leave a blank. `0.25` still reads. The same dim on the sheet turns the paper with the ink, and stays.
+- **invert(1) on the page box is dropped.** `invert(0.85)` still reads. `invert(1)` on the sheet stays.
+- **The paper colour, written as a variable, is dropped on the writing.** `var(--color-paper)`, `var(--color-paper-raised)`, and `var(--color-paper-inset)`. `var(--color-ink)` still reads. `.note` stays.
+- **A sheet-coloured strike of 22px split across rules is dropped.** The thickness goes. `16px` split still leaves scraps. `.note` stays. A same-rule strike of 17px was already dropped.
+- **A shift of -56% is dropped.** `translateX(-56%)` walks the line off. `-55%` still leaves a scrap. `-60%` was already dropped.
+- **bottom: 100% on an editor box is dropped.** `bottom: 120%` is the same blank. `bottom: 80%` still reads. On the paragraph this was already stripped. `.note` stays.
+- **A legacy clip that ends at 24px is dropped.** `clip: rect(0, 900px, 16px, 0)` is nothing. `32px` still reads. `clip-path: rect` of 16px is a different cut, and stays.
+- **A corner triangle of 36% or less is dropped.** `polygon(0 0, 30% 0, 0 30%)` is a blank. `45%` still leaves ink. `.note` stays.
+- **A radial mask of 64px or less, a conic hole through 300deg, and mask-size 0 are dropped on the writing box.** A radial of 80px still reads. `mask-size: 100% 20px` still reads. A linear mask through 64% still reads.
+- **A sheet row under 56px is dropped.** `40px` and `48px` are only the tops. `56px` still reads. `1fr` stays. A short row on `.paper-body` still grows to the sentence, and stays.
+- **A quarter turn of the page box is dropped.** `rotate(90deg)` and `rotate(0.25turn)` on `.paper-body` leave a blank sheet. `rotate(80deg)` still reads. A quarter turn of the sheet or the frame still paints, and stays. The writing turned on its side was already stripped.
+
+Colour stays. `#1c1917` stays. zoom 0.2 stays. opacity 0.12 stays. scaleY(0.5) stays. matrix 0.17 stays. font-size 8px stays. contrast(0) stays. `translateX(-55%)` still leaves a scrap. `translateY(-57px)` still reads. `inset(0 0 50% 0)` stays. `overflow-clip-margin: -14px` stays. A column of 8px still paints.
+
+Windows installer: not rebuilt in this sandbox. The installer on the releases page stays the newest published setup until the Windows workflow publishes 1.9.122. The newest published release is 1.9.118.
+
+Play bundle: unchanged, versionName `1.0.3`, versionCode `4`. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.121 — The first screen still has the writing
 
 Released 9 December 2026.
