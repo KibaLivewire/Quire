@@ -1,3 +1,21 @@
+# Quire 1.9.124 — The first screen still has the writing
+
+Released 11 December 2026.
+
+The writing is unchanged. 1.9.123 dropped a sheet-coloured first line and a nowrap indent of 103%. Scored again on the dark desk. A rule that still shows the sentence stays. A letter that still paints stays. A dim line that still reads stays. A scrap that still paints stays. Tops of letters that are not a sentence are a hide.
+
+- **An ink-coloured wash is dropped.** `#ece6dc`, `#eee6da`, `var(--color-ink)`, a solid ink gradient, and `currentcolor` on the sheet, the page box, and the writing leave no sentence. `#f0eae0`, `#f4efe6`, white, and `canvas` still read. The shell, the frame, `.note`, `section`, and `body` stay. A red colour stays after the wash is dropped.
+- **A page-box turn from 78° through a quarter turn is dropped.** `rotate(80deg)` does not still read. 1.9.122 had kept it. `rotate(75deg)` and `rotate(77deg)` still read. `rotateZ` and `rotate3d(0, 0, 1, …)` are the same turn, including the `rotate` property. A quarter turn of the sheet or the frame still paints. `rotateZ(8deg)` on the writing still reads. `rotateZ(9deg)` is the turn the writing already dropped.
+- **A tall shift of -6% or 100% is dropped.** `translate: 0 -6%` and `translateY(-6%)` on the page box and the writing leave a blank. `-5%` still reads. `100%` leaves a blank. `90%` still sits on the sheet. `translateY(-100%)` on the writing does not still read. 1.9.121 had kept it. A shift of the sheet stays. `.note` stays.
+
+Colour stays. `#1c1917` stays. zoom 0.2 stays. opacity 0.12 stays. scaleY(0.5) stays. font-size 8px stays. contrast(0) stays. `translate: 0 -5%` still reads. `translate: 0 90%` still reads. `plus-lighter` still reads. A column of 8px still paints.
+
+Windows installer: not rebuilt in this sandbox. The installer on the releases page stays the newest published setup until the Windows workflow publishes 1.9.124. The newest published release is 1.9.118.
+
+Play bundle: unchanged, versionName `1.0.3`, versionCode `4`. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.123 — The first screen still has the writing
 
 Released 10 December 2026.

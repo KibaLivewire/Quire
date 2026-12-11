@@ -3848,6 +3848,19 @@ function paintSkewPairHides(value: string, hidden: Set<string>): boolean {
   return (x >= 40 && y >= 15) || (y >= 40 && x >= 15);
 }
 
+/** rotate3d(0, 0, 1, 90deg) is a flat turn, the same as rotate(). An X or Y axis is not. */
+function zAxisAngle(args: string[], hidden: Set<string>): number | null {
+  if (args.length < 4) return null;
+  const x = coeffOf((args[0] ?? "").trim(), hidden);
+  const y = coeffOf((args[1] ?? "").trim(), hidden);
+  const z = coeffOf((args[2] ?? "").trim(), hidden);
+  if (x == null || y == null || z == null) return null;
+  const mag = Math.hypot(x, y, z);
+  if (mag < 1e-6 || Math.abs(z) / mag < 0.8) return null;
+  if (Math.abs(x) / mag > 0.2 || Math.abs(y) / mag > 0.2) return null;
+  return angleDegrees((args[3] ?? "").trim(), hidden);
+}
+
 function transformAxisHides(value: string, hidden: Set<string>, seen?: Set<string>): boolean {
   if (paintSkewPairHides(value, hidden)) return true;
   const found = namedFunctionCalls(value, ["rotate3d", "rotatex", "rotatey", "rotatez", "rotate", "skewx", "skewy", "skew"]);
@@ -3855,8 +3868,12 @@ function transformAxisHides(value: string, hidden: Set<string>, seen?: Set<strin
     const args = splitArgs(call.inner);
     if (call.name === "rotatex" && args.some((arg) => angleIsEdge(arg, hidden) || starRotateFlattens(arg, hidden) || paintRotateFlattens(arg, hidden) || pageRotateFlattens(arg, hidden) || repeatRotateFlattens(arg, hidden, "x"))) return true;
     if (call.name === "rotatey" && args.some((arg) => angleIsEdge(arg, hidden) || starRotateFlattens(arg, hidden) || paintRotateFlattens(arg, hidden) || pageRotateFlattens(arg, hidden) || repeatRotateFlattens(arg, hidden, "y"))) return true;
-    if (call.name === "rotate3d" && axisTurnHides(args, hidden)) return true;
-    if (call.name === "rotate" && args.length <= 1 && args.some((arg) => planeSpinHides(arg, hidden) || paintPlaneHides(arg, hidden))) return true;
+    if (call.name === "rotate3d") {
+      const angle = (args[3] ?? "").trim();
+      if (angle && zAxisAngle(args, hidden) != null && (planeSpinHides(angle, hidden) || paintPlaneHides(angle, hidden))) return true;
+      if (axisTurnHides(args, hidden)) return true;
+    }
+    if ((call.name === "rotate" || call.name === "rotatez") && args.length <= 1 && args.some((arg) => planeSpinHides(arg, hidden) || paintPlaneHides(arg, hidden))) return true;
     if ((call.name === "skewx" || call.name === "skewy" || call.name === "skew") && skewCallHides(call.inner, hidden)) return true;
     if (call.name === "skewy" && paintSkewYHides(call.inner, hidden)) return true;
     if (call.name === "skew") {
@@ -3908,10 +3925,14 @@ function rotatePropertyHides(value: string, hidden: Set<string>, seen?: Set<stri
   if (parts.length === 1 && (planeSpinHides(parts[0] ?? "", hidden) || paintPlaneHides(parts[0] ?? "", hidden))) return true;
   if (parts.length === 2) {
     const axis = (parts[0] ?? "").toLowerCase();
-    if (axis === "z" && planeSpinHides(parts[1] ?? "", hidden)) return true;
+    if (axis === "z" && (planeSpinHides(parts[1] ?? "", hidden) || paintPlaneHides(parts[1] ?? "", hidden))) return true;
     if ((axis === "x" || axis === "y") && (angleIsEdge(parts[1] ?? "", hidden) || starRotateFlattens(parts[1] ?? "", hidden) || paintRotateFlattens(parts[1] ?? "", hidden) || pageRotateFlattens(parts[1] ?? "", hidden) || repeatRotateFlattens(parts[1] ?? "", hidden, axis === "y" ? "y" : "x"))) return true;
   }
-  if (parts.length === 4 && axisTurnHides(parts, hidden)) return true;
+  if (parts.length === 4) {
+    const angle = parts[3] ?? "";
+    if (angle && zAxisAngle(parts, hidden) != null && (planeSpinHides(angle, hidden) || paintPlaneHides(angle, hidden))) return true;
+    if (axisTurnHides(parts, hidden)) return true;
+  }
   return rotateValueFollows(value, hidden, seen, rotatePropertyHides);
 }
 
@@ -7591,6 +7612,50 @@ function inkBackgroundDrops(parts: string[]): (part: string) => boolean {
       if (rgb && contrastVs(rgb[0], rgb[1], rgb[2], [236, 230, 220]) >= 3) return () => false;
     }
   }
+  return (part) => {
+    const piece = pieceProp(part);
+    if (!piece || (piece.prop !== "background" && piece.prop !== "background-color" && piece.prop !== "background-image")) return false;
+    return paintWashes(piece.val);
+  };
+}
+
+/** The sheet, the page box, or the writing painted the colour of the ink. Contrast under 1.02 leaves no sentence. #eee6da does that. currentcolor is the ink, so it does that too. #f0eae0, #f4efe6, white, and canvas still read. The ink comes back when that wash is dropped. The shell and the frame sit behind the sheet, so they stay. .note stays. */
+function coverWashDrops(parts: string[]): (part: string) => boolean {
+  const ink: [number, number, number] = [236, 230, 220];
+  const washed = (token: string): boolean => {
+    if (inkVarColor(token)) return true;
+    const plain = token.replace(/!important/gi, "").trim();
+    if (/^currentcolor$/i.test(plain)) return true;
+    const rgb = resolvedInk(plain);
+    if (!rgb) return false;
+    return contrastVs(rgb[0], rgb[1], rgb[2], ink) < 1.02;
+  };
+  const paintWashes = (plain: string): boolean => {
+    const body = plain.replace(/!important/gi, "");
+    if (/url\(/i.test(body)) return false;
+    const colors: string[] = [];
+    colors.push(...(body.match(/#[0-9a-fA-F]{3,8}/g) ?? []));
+    for (const call of namedFunctionCalls(body, COLOR_FNS)) colors.push(`${call.name}(${call.inner})`);
+    for (const call of varCalls(body)) {
+      const token = call.fallback ? `var(${call.name}, ${call.fallback})` : `var(${call.name})`;
+      if (inkVarColor(token)) colors.push(token);
+    }
+    const stripped = blankColorFns(body).replace(/#[0-9a-fA-F]{3,8}/g, " ");
+    for (const word of stripped.match(/[A-Za-z]+/g) ?? []) {
+      const lower = word.toLowerCase();
+      if (MASK_SKIP.has(lower) || /^(?:linear|radial|conic|gradient|repeating|url|none|to)$/.test(lower)) continue;
+      if (/^currentcolor$/i.test(word)) colors.push(word);
+      else if (resolvedInk(word)) colors.push(word);
+    }
+    return colors.length > 0 && colors.every((token) => washed(token));
+  };
+  let face = false;
+  for (const part of parts) {
+    const piece = pieceProp(part);
+    if (!piece || (piece.prop !== "background" && piece.prop !== "background-color" && piece.prop !== "background-image")) continue;
+    if (paintWashes(piece.val)) face = true;
+  }
+  if (!face) return () => false;
   return (part) => {
     const piece = pieceProp(part);
     if (!piece || (piece.prop !== "background" && piece.prop !== "background-color" && piece.prop !== "background-image")) return false;
@@ -13447,6 +13512,23 @@ function boxPercentOff(token: string): boolean {
   return Number.isFinite(n) && (n >= 100 || n <= -100);
 }
 
+/** translateY(-6%) on the page box or the writing walks the line off the sheet. -5% still reads. 100% does the same downward. 90% still sits on the sheet. A shift of the line itself, and of the sheet, still paints. */
+function tallBoxPercentHides(token: string): boolean {
+  const pct = /^([+-]?\d+(?:\.\d+)?)%$/.exec(token.replace(/!important/gi, "").replace(/\s+/g, ""));
+  if (!pct?.[1]) return false;
+  const n = Number(pct[1]);
+  return Number.isFinite(n) && (n <= -6 || n >= 100);
+}
+
+function transformTallShift(val: string): boolean {
+  for (const call of namedFunctionCalls(val, ["translate3d", "translatey", "translate"])) {
+    const args = splitArgs(call.inner).map((part) => part.trim()).filter(Boolean);
+    const y = call.name === "translatey" ? args[0] : args[1];
+    if (y && tallBoxPercentHides(y)) return true;
+  }
+  return false;
+}
+
 /** -340px leaves ge. -320px still leaves page. -7vw still shows the line. 790px is a speck. 780px still leaves T. */
 function boxShiftInline(token: string): boolean {
   const px = boxLengthPx(token);
@@ -14096,14 +14178,26 @@ function pageBodyFilterHides(val: string): boolean {
   });
 }
 
-/** rotate(90deg) and rotate(0.25turn) on the page box leave a blank sheet. rotate(80deg) still reads. The writing turned on its side still reads. */
+/** rotate(78deg), rotateZ(80deg), and rotate3d(0, 0, 1, 90deg) on the page box leave a blank sheet or a speck that is not a sentence. rotate(75deg) and rotate(77deg) still read. The same turn written as the rotate property is the same blank. A quarter turn of the sheet or the frame still paints. */
 function pageBodyTurnHides(val: string, hidden: Set<string>): boolean {
-  return namedFunctionCalls(val, ["rotate"]).some((call) => {
-    const deg = angleDegrees(call.inner, hidden);
+  const dead = (deg: number | null) => {
     if (deg == null) return false;
     const m = ((deg % 180) + 180) % 180;
-    return Math.abs(m - 90) <= 4;
-  });
+    return Math.abs(m - 90) <= 12;
+  };
+  for (const call of namedFunctionCalls(val, ["rotate3d", "rotatez", "rotate"])) {
+    if (call.name === "rotate3d") {
+      if (dead(zAxisAngle(splitArgs(call.inner), hidden))) return true;
+      continue;
+    }
+    if (splitArgs(call.inner).length > 1) continue;
+    if (dead(angleDegrees(call.inner, hidden))) return true;
+  }
+  const parts = splitTopWords(val.replace(/!important/gi, "")).filter(Boolean);
+  if (parts.length === 1) return dead(angleDegrees(parts[0] ?? "", hidden));
+  if (parts.length === 2 && (parts[0] ?? "").toLowerCase() === "z") return dead(angleDegrees(parts[1] ?? "", hidden));
+  if (parts.length === 4) return dead(zAxisAngle(parts, hidden));
+  return false;
 }
 
 /** mask-size: 0 0 paints nothing. A 20px window still reads. */
@@ -14206,13 +14300,18 @@ function editorBoxDeclDrops(part: string, hidden: Set<string>, anims: Set<string
   }
   if (prop === "transform" || prop === "-webkit-transform") {
     if (pageBody && pageBodyTurnHides(piece.val, hidden)) return true;
+    if ((pageBody || ink) && transformTallShift(piece.val)) return true;
     if (namedFunctionCalls(piece.val, ["translatex", "translate", "translate3d"]).some((call) => boxPercentLeft((splitArgs(call.inner)[0] ?? "").trim()))) return true;
     if (matrixSquashesLine(piece.val, hidden)) return true;
     return boxTransformHides(piece.val, hidden) || boxAxisHides(piece.val, hidden, ink) || matrixFlattens(piece.val, hidden) || (ink && withOpenLine(() => transformAxisHides(piece.val, hidden)));
   }
-  if (prop === "rotate") return boxAxisHides(piece.val, hidden, ink) || (ink && withOpenLine(() => rotatePropertyHides(piece.val, hidden)));
+  if (prop === "rotate") {
+    if (pageBody && pageBodyTurnHides(piece.val, hidden)) return true;
+    return boxAxisHides(piece.val, hidden, ink) || (ink && withOpenLine(() => rotatePropertyHides(piece.val, hidden)));
+  }
   if (prop === "translate") {
     const args = splitTopWords(piece.val.replace(/!important/gi, ""));
+    if ((pageBody || ink) && args[1] && tallBoxPercentHides(args[1])) return true;
     return Boolean((args[0] && (boxShiftInline(args[0]) || boxXPast(args[0]) || boxPercentLeft(args[0]))) || (args[1] && boxShiftOff(args[1])));
   }
   if (prop === "top" || prop === "inset-block-start") {
@@ -14347,6 +14446,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
   const sheetBox = box && selectorIsSheet(selfSel);
   const bodyShort = box && selectorIsBody(selfSel);
   const frameShort = box && selectorIsFrame(selfSel);
+  const coverWash = ink || bodyShort || sheetBox ? coverWashDrops(decls) : () => false;
   const tinyMask = box && maskWindowDecls(decls);
   const nowrapLine = box && (decls.some((part) => declNowrap(part)) || editorNowrap);
   const sheetStrokeRule = box && (ruleHasSheetStroke(decls) || (editorStrokeSheet && editorStrokePx >= 2));
@@ -14388,6 +14488,7 @@ function scrubEditorBody(body: string, paints: boolean, hidden: Set<string>, lin
       if (bodyShort && declUnder(chunk.text, 48, false)) continue;
       if (frameShort && declUnder(chunk.text, 48, true)) continue;
       if (sheetShort && declSheetShort(chunk.text)) continue;
+      if (coverWash(chunk.text)) continue;
       if (tinyMask) {
         const maskProp = pieceProp(chunk.text);
         if (maskProp && /^(?:-webkit-)?mask(?:-image|-size)?$/.test(maskProp.prop)) continue;
