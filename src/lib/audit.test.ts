@@ -1452,6 +1452,17 @@ describe("page styles", () => {
     assert.equal(/0\.01px/.test(sanitizePluginCss("html{font-size:0.01px}")), false);
     assert.equal(/font-size/i.test(sanitizePluginCss("html{font-size:4px}")), false);
     assert.match(sanitizePluginCss("html{font-size:5px}"), /5px/);
+    assert.match(sanitizePluginCss("html{font-size:calc(20% * sibling-index())}"), /20%/);
+    assert.equal(/font-size/i.test(sanitizePluginCss("html{font-size:calc(15% * sibling-index());color:red}")), false);
+    assert.match(sanitizePluginCss("html{font-size:calc(15% * sibling-index());color:red}"), /red/);
+    assert.equal(/font-size/i.test(sanitizePluginCss("html{font-size:calc(10% * sibling-count())}")), false);
+    assert.equal(/font-size/i.test(sanitizePluginCss(":root{font-size:calc(10% * sibling-index())}")), false);
+    assert.match(sanitizePluginCss("body{font-size:calc(10% * sibling-index())}"), /10%/);
+    assert.equal(/font-size/i.test(sanitizePluginCss("*{font-size:5px;color:red}")), false);
+    assert.match(sanitizePluginCss("*{font-size:5px;color:red}"), /red/);
+    assert.match(sanitizePluginCss("*{font-size:6px}"), /6px/);
+    assert.equal(/font-size/i.test(sanitizePluginCss("*{font-size:40%}")), false);
+    assert.match(sanitizePluginCss("*{font-size:45%}"), /45%/);
     assert.match(sanitizePluginCss(".note{font-size:1px}"), /1px/);
     assert.match(sanitizePluginCss(".note{font-size:0}"), /font-size:\s*0/);
     assert.match(sanitizePluginCss("html{font-size:if(media(print): 0px; else: 16px)}"), /font-size/);
@@ -3134,7 +3145,7 @@ describe("page styles", () => {
     assert.match(sanitizePluginCss("html{max-height:0}"), /max-height/);
     assert.equal(/font-size/.test(sanitizePluginCss("*{font-size:0.55em}")), false);
     assert.match(sanitizePluginCss("*{font-size:0.65em}"), /0\.65em/);
-    assert.match(sanitizePluginCss("*{font-size:5px}"), /5px/);
+    assert.equal(/font-size/i.test(sanitizePluginCss("*{font-size:5px}")), false);
     assert.equal(/skewX\(6deg\)/.test(sanitizePluginCss("*{transform:skewX(6deg)}")), false);
     assert.equal(/skewX\(5deg\)/.test(sanitizePluginCss("*{transform:skewX(5deg)}")), false);
     assert.equal(/skewX\(4deg\)/.test(sanitizePluginCss("*{transform:skewX(4deg)}")), false);
@@ -4179,7 +4190,7 @@ describe("page styles", () => {
     assert.equal(/font-size/.test(sanitizePluginCss("p{font-size:7px}")), false);
     assert.match(sanitizePluginCss("p{font-size:8px}"), /8px/);
     assert.match(sanitizePluginCss("html{font-size:5px}"), /5px/);
-    assert.match(sanitizePluginCss("*{font-size:5px}"), /5px/);
+    assert.equal(/font-size/i.test(sanitizePluginCss("*{font-size:5px}")), false);
     assert.equal(/all\s*:/.test(sanitizePluginCss("p{all:initial;color:red}")), false);
     assert.match(sanitizePluginCss("p{all:initial;color:red}"), /red/);
     assert.equal(/all\s*:/.test(sanitizePluginCss("p{all:revert}")), false);
@@ -4806,7 +4817,7 @@ describe("page styles", () => {
     assert.equal(/font-size/.test(sanitizePluginCss("p{font-size:attr(data-size, 0px);color:red}")), false);
     assert.match(sanitizePluginCss("p{font-size:min(8px, 2rem)}"), /8px/);
     assert.match(sanitizePluginCss("p{font-size:1.125rem}"), /1\.125rem/);
-    assert.match(sanitizePluginCss("*{font-size:5px}"), /5px/);
+    assert.equal(/font-size/i.test(sanitizePluginCss("*{font-size:5px}")), false);
     assert.match(sanitizePluginCss("*{font-size:min(7px, 2rem)}"), /min/);
     assert.match(sanitizePluginCss("html{font-size:5px}"), /5px/);
     assert.match(sanitizePluginCss(".note{font-size:min(7px, 2rem)}"), /min/);

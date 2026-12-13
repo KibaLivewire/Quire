@@ -632,12 +632,13 @@ function containerInlineZeroFace(value: string): boolean {
   return /\d(?:\.\d+)?cq(?:w|i|min)\b/i.test(value.replace(/!important/gi, "").replace(/\s+/g, ""));
 }
 
-/** A face of 4px or less leaves no word. 5px on a star or on html still reads. 7px on the writing is a hairline. 8px still reads. On a star, 0.55em and under leaves no word. 0.65em still reads. em and rem use the 16px root. */
+/** A face of 4px or less leaves no word. 5px on html still reads, because the sheet is 1.125rem. 5px on a star is the glyph and does not. 6px on a star still reads. 7px on the writing is a hairline. 8px still reads. On a star, 0.55em and under leaves no word. 0.65em still reads. em and rem use the 16px root. */
 function fontFaceTiny(value: string): boolean {
   const raw = value.replace(/!important/gi, "").trim();
   const px = lengthDeskPx(raw);
   if (px != null && px > 0 && px <= 4) return true;
-  // 7px on the writing is a hairline. 8px still reads. A star at 5px is not this.
+  // 7px on the writing is a hairline. 8px still reads. A star at 6px still reads. 5px on the glyph does not.
+  if (activeStar && px != null && px > 0 && px <= 5) return true;
   if (writingGlyph() && px != null && px > 0 && px <= 7) return true;
   if (!activeStar || px == null || px <= 0) return false;
   const unit = lengthUnit(raw);
@@ -697,6 +698,35 @@ function faceResolvesTiny(value: string): boolean {
   if (hidesAsZero(value)) return true;
   const px = mathFacePx(value);
   return px != null && px <= 7;
+}
+
+function resolvedFace(value: string): { n: number; unit: string } | null {
+  const compact = value.replace(/!important/gi, "").replace(/\s+/g, "");
+  if (!compact) return null;
+  const parsed = parseMathSum(compact, 0);
+  if (!parsed || parsed.i !== compact.length || !Number.isFinite(parsed.n)) return null;
+  const one = pureUnit(parsed);
+  if (!one || one.exp !== 1) return null;
+  return { n: parsed.n, unit: one.unit };
+}
+
+/** 15% of the 16px initial size is 2.4px. The sentence is gone. 20% is 3.2px and the sentence still reads. 5px on html still reads. */
+function rootPercentBlank(value: string): boolean {
+  if (!activeHtml || activeStar) return false;
+  const face = resolvedFace(value);
+  if (!face || face.unit !== "%") return false;
+  const px = (face.n / 100) * 16;
+  return px > 0 && px < 3;
+}
+
+/** 40% on a star compounds through the sheet and leaves a dash. 45% still reads. 5px on a star is the glyph and does not. 6px still reads. */
+function starFaceBlank(value: string): boolean {
+  if (!activeStar) return false;
+  const face = resolvedFace(value);
+  if (!face) return false;
+  if (face.unit === "%") return face.n > 0 && face.n <= 40;
+  if (face.unit === "px") return face.n > 0 && face.n <= 5;
+  return false;
 }
 
 /** 170px on the writing still wraps into a sentence. 180px leaves a single word in the sheet. 12vi is 154px on this desk and still reads. 14vi is 179px and leaves two words. */
@@ -5535,6 +5565,7 @@ function declarationHidesDesk(piece: string, hidden: Set<string>): boolean {
   if (prop === "rotate") return rotatePropertyHides(val, hidden);
   if (prop === "zoom") return valueCanHide(val, hidden, (raw) => hidesAsZero(raw) || scaleFactorHides(raw) || zoomBlows(raw));
   if (prop === "font-size") {
+    if (rootPercentBlank(val) || starFaceBlank(val)) return true;
     if (writingGlyph() && faceResolvesTiny(val)) return true;
     if ((hidden as HideVars).containerBlock && (activePaint || activeInk || activePage) && containerBlockFace(val)) return true;
     if ((hidden as HideVars).containerInline && (writingGlyph() || activeInk || activePage) && containerInlineZeroFace(val)) return true;
@@ -5545,7 +5576,7 @@ function declarationHidesDesk(piece: string, hidden: Set<string>): boolean {
       const face = lengthDeskPx(val.replace(/!important/gi, "").trim()) ?? viewportDeskPx(val.replace(/!important/gi, "").trim());
       if (face != null && face > 0 && ((frame <= 20 && face >= 32) || (frame <= 160 && face >= 64))) return true;
     }
-    return valueCanHide(val, hidden, (v) => hidesAsZero(v) || fontFaceTiny(v) || fontFaceHuge(v));
+    return valueCanHide(val, hidden, (v) => hidesAsZero(v) || fontFaceTiny(v) || fontFaceHuge(v) || rootPercentBlank(v) || starFaceBlank(v));
   }
   if (prop === "font") return valueCanHide(val, hidden, fontShorthandHides);
   if (prop === "font-size-adjust") return fontAspectHides(val, hidden);
@@ -14807,6 +14838,7 @@ function fontShorthandHides(raw: string): boolean {
     const head = (word.split("/")[0] ?? "").trim();
     if (!head || FONT_SKIP.test(head) || /^[1-9]00$/.test(head) || /(?:deg|turn|grad|rad)$/i.test(head)) continue;
     if (FONT_ABS.test(head)) return false;
+    if (rootPercentBlank(head) || starFaceBlank(head)) return true;
     if (containerBlockOpen && containerBlockFace(head)) return true;
     if (containerInlineOpen && containerInlineZeroFace(head)) return true;
     if (fontFaceHuge(head)) return true;
