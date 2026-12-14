@@ -710,23 +710,75 @@ function resolvedFace(value: string): { n: number; unit: string } | null {
   return { n: parsed.n, unit: one.unit };
 }
 
-/** 15% of the 16px initial size is 2.4px. The sentence is gone. 20% is 3.2px and the sentence still reads. 5px on html still reads. */
+/** 15% of the 16px initial size is 2.4px. The sentence is gone. 20% is 3.2px and the sentence still reads. 5px on html still reads. A min() or max() of that percent is the same face. */
 function rootPercentBlank(value: string): boolean {
   if (!activeHtml || activeStar) return false;
   const face = resolvedFace(value);
-  if (!face || face.unit !== "%") return false;
-  const px = (face.n / 100) * 16;
-  return px > 0 && px < 3;
+  if (face?.unit === "%") {
+    const px = (face.n / 100) * 16;
+    return px > 0 && px < 3;
+  }
+  const used = mixedFontFace(value, 16, 16);
+  if (!used || !(used.px > 0)) return false;
+  if (used.kind === "pct") return used.px < 3;
+  return used.px <= 4;
 }
 
-/** 40% on a star compounds through the sheet and leaves a dash. 45% still reads. 5px on a star is the glyph and does not. 6px still reads. */
+/** 40% on a star compounds through the sheet and leaves a dash. 45% still reads. 5px on a star is the glyph and does not. 6px still reads. min(40%, 2rem) and max(40%, 1px) are that same dash. min(41%, 2rem) and min(6px, 2rem) still read. */
 function starFaceBlank(value: string): boolean {
   if (!activeStar) return false;
   const face = resolvedFace(value);
-  if (!face) return false;
-  if (face.unit === "%") return face.n > 0 && face.n <= 40;
-  if (face.unit === "px") return face.n > 0 && face.n <= 5;
-  return false;
+  if (face?.unit === "%") return face.n > 0 && face.n <= 40;
+  if (face?.unit === "px") return face.n > 0 && face.n <= 5;
+  const root = mixedFontFace(value, 16, 16);
+  if (!root || !(root.px > 0)) return false;
+  if (root.kind === "pct") return (root.px / 16) * 100 <= 40;
+  const line = mixedFontFace(value, root.px * 1.125, root.px);
+  if (!line || !(line.px > 0)) return false;
+  return line.px <= 5;
+}
+
+/** A font size written as min(), max(), clamp(), or calc(), in pixels on this desk. Percent is a share of the parent. rem follows the root. */
+function mixedFontFace(value: string, parentPx: number, rootPx: number): { px: number; kind: "pct" | "abs" } | null {
+  const s = value.replace(/!important/gi, "").trim().replace(/\s+/g, "");
+  if (!s || !/^(?:min|max|clamp|calc)\(/i.test(s)) return null;
+  return fontFnFace(s, parentPx, rootPx);
+}
+
+function fontFnFace(s: string, parentPx: number, rootPx: number): { px: number; kind: "pct" | "abs" } | null {
+  const wrapped = /^(min|max|clamp|calc)\(/i.exec(s);
+  if (wrapped && s.endsWith(")")) {
+    const name = (wrapped[1] ?? "").toLowerCase();
+    const inner = s.slice(name.length + 1, -1);
+    const faces = splitArgs(inner).map((part) => fontFnFace(part.trim(), parentPx, rootPx));
+    if (!faces.length || faces.some((face) => face == null)) return null;
+    const args = faces as { px: number; kind: "pct" | "abs" }[];
+    if (name === "min") return args.reduce((a, b) => (a.px <= b.px ? a : b));
+    if (name === "max") return args.reduce((a, b) => (a.px >= b.px ? a : b));
+    if (name === "calc") return args.length === 1 ? (args[0] ?? null) : null;
+    if (name === "clamp") {
+      if (args.length !== 3) return null;
+      const lo = args[0];
+      const mid = args[1];
+      const hi = args[2];
+      if (!lo || !mid || !hi || lo.px > hi.px) return null;
+      const px = Math.min(Math.max(mid.px, lo.px), hi.px);
+      const kind = px === mid.px ? mid.kind : px === lo.px ? lo.kind : hi.kind;
+      return { px, kind };
+    }
+  }
+  const parsed = parseMathSum(s, 0);
+  if (!parsed || parsed.i !== s.length || !Number.isFinite(parsed.n)) return null;
+  const units = Object.entries(parsed.u).filter(([, exp]) => exp);
+  if (!units.length) return parsed.n === 0 ? { px: 0, kind: "abs" } : null;
+  if (units.length !== 1 || units[0]?.[1] !== 1) return null;
+  const unit = units[0]?.[0] ?? "";
+  if (unit === "%") return { px: (parsed.n / 100) * parentPx, kind: "pct" };
+  if (unit === "em") return { px: parsed.n * parentPx, kind: "abs" };
+  if (unit === "rem") return { px: parsed.n * rootPx, kind: "abs" };
+  const one = lengthDeskPx(`1${unit}`);
+  if (one == null) return null;
+  return { px: parsed.n * one, kind: "abs" };
 }
 
 /** 170px on the writing still wraps into a sentence. 180px leaves a single word in the sheet. 12vi is 154px on this desk and still reads. 14vi is 179px and leaves two words. */

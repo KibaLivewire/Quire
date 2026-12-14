@@ -1,3 +1,20 @@
+# Quire 1.9.126 — The first screen still has the writing
+
+Released 14 December 2026.
+
+The writing is unchanged. 1.9.125 dropped a root percent under 3px and a star percent of 40% or less. Scored again on the dark desk. A rule that still shows the sentence stays. A letter that still paints stays. A dim line that still reads stays.
+
+- **A star percent written inside min() or max() is dropped.** `*{font-size:min(40%, 2rem)}`, `max(40%, 1px)`, `clamp(1%, 40%, 2rem)`, and the same on `:is(*)` and `:where(*)`, leave the same dash as `40%`. `min(41%, 2rem)` still reads. `min(6px, 2rem)` still reads. `min(5px, 2rem)` is the 5px glyph and does not. `font: min(40%, 2rem) Georgia` is the same dash. The colour beside the size stays. `.note` stays.
+- **A root percent inside min() is dropped when the face is under 3px.** `html{font-size:min(15%, 2rem)}` and `min(4px, 2rem)` leave the bar `15%` and `4px` already dropped. `min(20%, 2rem)` and `min(5px, 2rem)` still read. The same min() on `body` does not change the rem, and stays.
+
+Colour stays. `#1c1917` stays. zoom 0.2 stays. opacity 0.12 stays. scaleY(0.5) stays. font-size 8px stays. contrast(0) stays.
+
+Windows installer: not rebuilt in this sandbox. The installer on the releases page stays the newest published setup until the Windows workflow publishes 1.9.126. The newest published release is 1.9.118.
+
+Play bundle: unchanged, versionName `1.0.3`, versionCode `4`. The store listing stays versionName `1.0.1`, versionCode `2` until that bundle is uploaded.
+
+---
+
 # Quire 1.9.124 — The first screen still has the writing
 
 Released 11 December 2026.
