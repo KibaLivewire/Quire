@@ -1,3 +1,16 @@
+# Quire Android 1.0.6 — A page the width of the phone
+
+Released 17 December 2026.
+
+1.0.5 left the letter as a thin strip, and split folders and pages into two tabs. The page now fills the width of the phone, and folders and pages share one tab.
+
+- **The page fits the screen.** It is as wide as the phone. You scroll up and down. Zoom changes the type, not the width.
+- **One Folders tab.** Pages and folders are in that tab. The folder name at the top is the dropdown, and the pages of that folder are listed under it.
+
+Play bundle: versionName `1.0.6`, versionCode `7`. Desktop package stays 1.9.126.
+
+---
+
 # Quire Android 1.0.5 — The page is the screen
 
 Released 17 December 2026.

@@ -65,7 +65,7 @@ export function AppShell() {
   const hydrateFailed = useNotebookStore((s) => s.hydrateFailed);
   const [notebooksOpen, setNotebooksOpen] = useState(false);
   const [phone, setPhone] = useState(() => typeof window !== "undefined" && readDevice().kind === "phone");
-  const [phoneTab, setPhoneTab] = useState<"page" | "pages" | "desk">("page");
+  const [phoneTab, setPhoneTab] = useState<"page" | "folders">("page");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [booting, setBooting] = useState(true);
   const bootingRef = useRef(true);
@@ -250,13 +250,13 @@ export function AppShell() {
           className={cn("quire-rail w-full shrink-0 md:w-52", !phone && focusMode && "hidden")}
           onOpenSettings={() => setSettingsOpen(true)}
           onSelect={() => {
-            if (phone) setPhoneTab("pages");
+            if (phone) setPhoneTab("folders");
           }}
         />
         <NoteList
           className={cn("quire-pages w-full shrink-0 md:w-72", !phone && focusMode && "hidden")}
+          folderMenu={phone}
           onOpenNote={() => setPhoneTab("page")}
-          onOpenNotebooks={() => setPhoneTab("desk")}
         />
         {hydrateFailed ? (
           <div className="quire-editor flex min-w-0 flex-1 flex-col items-center justify-center px-6 text-center">
@@ -268,7 +268,7 @@ export function AppShell() {
         ) : hasHydrated ? (
         <EditorPane
           className="quire-editor min-w-0 flex-1"
-          onBack={() => setPhoneTab("pages")}
+          onBack={() => setPhoneTab("folders")}
           onOpenSettings={() => setSettingsOpen(true)}
         />
         ) : (
@@ -277,12 +277,11 @@ export function AppShell() {
         <QuillPanel />
         </div>
         {phone && !focusMode ? (
-          <nav className="quire-phone-tabs grid shrink-0 grid-cols-3 border-t border-rule bg-paper-raised" aria-label="Open">
+          <nav className="quire-phone-tabs grid shrink-0 grid-cols-2 border-t border-rule bg-paper-raised" aria-label="Open">
             {(
               [
                 ["page", "Page"],
-                ["pages", "Pages"],
-                ["desk", "Desk"],
+                ["folders", "Folders"],
               ] as const
             ).map(([id, label]) => (
               <button

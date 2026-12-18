@@ -376,8 +376,13 @@ export function RichEditor({
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <div ref={deskRef} className="quire-desk min-h-0 w-full flex-1 overflow-y-auto">
         <div
-          className="mx-auto flex w-full max-w-full flex-col items-center px-3 pt-4 pb-16 md:px-6 md:pt-5"
-          style={{ zoom: (phone ? 1 : fit) * zoom } as React.CSSProperties}
+          className="mx-auto flex w-full min-w-0 max-w-full flex-col items-stretch px-3 pt-4 pb-16 md:items-center md:px-6 md:pt-5"
+          style={
+            {
+              zoom: phone ? 1 : fit * zoom,
+              "--page-zoom": String(phone ? zoom : 1),
+            } as React.CSSProperties
+          }
         >
           <textarea
             value={title}
@@ -413,8 +418,8 @@ export function RichEditor({
               {recipeLabel(meta.recipe)}
             </button>
           ) : null}
-          <div className={cn("flex items-start justify-center gap-4", spreadOn && "quire-spread")}>
-          <div className="relative">
+          <div className={cn("quire-sheet-wrap flex w-full min-w-0 items-start justify-center gap-4", spreadOn && "quire-spread")}>
+          <div className="relative w-full min-w-0 md:w-auto">
           <PageSheet
             border={effectiveBorder}
             oversized={oversized}

@@ -1653,8 +1653,7 @@ html[data-device="phone"] .quire-editor {
   display: none !important;
 }
 
-html[data-device="phone"][data-phone-tab="desk"] .quire-rail,
-html[data-device="phone"][data-phone-tab="pages"] .quire-pages,
+html[data-device="phone"][data-phone-tab="folders"] .quire-pages,
 html[data-device="phone"][data-phone-tab="page"] .quire-editor {
   display: flex !important;
   width: 100%;
@@ -1735,26 +1734,31 @@ html[data-native="true"] .quire-shell {
   max-height: var(--app-height, 100dvh);
   margin-top: 0;
 }
-html[data-native="true"] .quire-desk {
+html[data-native="true"] .quire-desk,
+html[data-device="phone"] .quire-desk {
   max-height: 100%;
+  overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   overscroll-behavior-y: contain;
 }
 
-/* An upright phone is narrower than a letter sheet. Fit the width and
-   keep the letter height, so the page scrolls instead of being clipped
-   sideways. Rulers stay off on every phone width: a wider phone is still
-   marked phone, and a one-column grid would otherwise park the ruler
-   on top of the sheet. */
+/* The letter is as wide as the phone. Its height stays the sheet, so the
+   only gesture is scrolling up and down. Zoom changes the type, not the width. */
+html[data-device="phone"] .quire-sheet-wrap,
+html[data-device="phone"] .quire-sheet-wrap > .relative {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
 html[data-device="phone"] .page-frame,
 html[data-device="phone"] .page-frame.is-bare {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--page-h, 11in);
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
+  grid-template-rows: calc(var(--page-h, 11in) * var(--page-zoom, 1));
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
 }
 html[data-device="phone"] .page-frame .ruler,
 html[data-device="phone"] .page-frame .ruler-corner {
@@ -1765,9 +1769,15 @@ html[data-device="phone"] .page-frame > :last-child {
   grid-row: 1;
 }
 html[data-device="phone"] .paper-sheet {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  height: calc(var(--page-h, 11in) * var(--page-zoom, 1)) !important;
+  min-height: calc(var(--page-h, 11in) * var(--page-zoom, 1)) !important;
+}
+html[data-device="phone"] .paper-body {
+  width: calc(100% / var(--page-zoom, 1));
+  zoom: var(--page-zoom, 1);
 }
 
 .print-preview-sheet img {

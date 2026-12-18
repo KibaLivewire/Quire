@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
-import { FileText, Filter, Folder, Lock, Menu, Pin, Plus, Search } from "lucide-react";
+import { FileText, Filter, Folder, Lock, Pin, Plus, Search, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { ColorSwatches } from "@/components/color-swatches";
 import { Button } from "@/components/ui/button";
@@ -58,10 +58,12 @@ const SORT_OPTS: { id: SortKey; label: string }[] = [
 export function NoteList({
   onOpenNote,
   onOpenNotebooks,
+  folderMenu = false,
   className,
 }: {
   onOpenNote?: () => void;
   onOpenNotebooks?: () => void;
+  folderMenu?: boolean;
   className?: string;
 }) {
   const notebooks = useNotebookStore((s) => s.notebooks);
@@ -85,6 +87,17 @@ export function NoteList({
   const path = folderPath(notebooks, activeNotebookId);
   const searching = Boolean(query.trim()) || created !== "any" || updated !== "any" || size !== "any";
   const nested = childFolders(notebooks, activeNotebookId);
+  const folderChoices = useMemo(
+    () =>
+      notebooks
+        .filter(isAlive)
+        .map((folder) => ({
+          id: folder.id,
+          label: folderPath(notebooks, folder.id).map((item) => item.name).join(" / ") || folder.name,
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [notebooks],
+  );
 
   const filteredNotes = useMemo(() => {
     const q = foldDeskText(query.trim());
@@ -134,15 +147,42 @@ export function NoteList({
   return (
     <section className={cn("flex h-full min-h-0 flex-col border-r border-rule bg-paper-raised", className)}>
       <header className="flex items-center gap-2 px-3 pt-4 pb-3">
-        {onOpenNotebooks ? (
+        {onOpenNotebooks && !folderMenu ? (
           <Button variant="ghost" size="icon" className="md:hidden" aria-label="Folders" onClick={onOpenNotebooks}>
-            <Menu className="size-5" />
+            <ChevronDown className="size-5" />
           </Button>
         ) : null}
         <div className="min-w-0 flex-1">
-          <p className="truncate font-display text-lg leading-tight font-semibold tracking-tight text-ink">
-            {notebook?.name ?? "Pages"}
-          </p>
+          {folderMenu ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" className="flex max-w-full items-center gap-1 text-left" aria-label="Folders">
+                  <span className="truncate font-display text-lg leading-tight font-semibold tracking-tight text-ink">
+                    {notebook?.name ?? "Folders"}
+                  </span>
+                  <ChevronDown className="size-4 shrink-0 text-ink-subtle" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="max-h-80 w-64 overflow-y-auto">
+                {folderChoices.map((folder) => (
+                  <DropdownMenuItem
+                    key={folder.id}
+                    onSelect={() => {
+                      setActiveNotebook(folder.id);
+                      setQuery("");
+                    }}
+                  >
+                    <Folder className="size-4" />
+                    <span className="truncate">{folder.label}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <p className="truncate font-display text-lg leading-tight font-semibold tracking-tight text-ink">
+              {notebook?.name ?? "Pages"}
+            </p>
+          )}
           <p className="truncate text-xs text-ink-subtle">
             {path.length > 1 ? path.map((item) => item.name).join(" / ") : null}
             {path.length > 1 ? " · " : null}
