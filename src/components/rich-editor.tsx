@@ -141,6 +141,7 @@ export function RichEditor({
     function typewriter() {
       const state = useNotebookStore.getState();
       if (!state.focusMode || !state.prefs.typewriter) return;
+      if (readDevice().kind === "phone") return;
       const scroller = sheetRef.current?.closest(".overflow-auto") as HTMLElement | null;
       if (!scroller) return;
       const coords = current.view.coordsAtPos(current.state.selection.from);
@@ -320,6 +321,13 @@ export function RichEditor({
       window.removeEventListener("orientationchange", measure);
     };
   }, [pageWidth, pageHeight, prefs.pageOrientation, prefs.spread]);
+
+  useEffect(() => {
+    if (!phone) return;
+    const desk = deskRef.current;
+    if (!desk) return;
+    desk.scrollTop = 0;
+  }, [focusMode, phone]);
 
   useEffect(() => {
     const device = readDevice();

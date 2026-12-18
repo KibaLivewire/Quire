@@ -44,5 +44,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk Quire-Android-1.0.6.apk
-          gh release create android-1.0.6 Quire-Android-1.0.6.apk --title "Quire Android 1.0.6" --notes-file android/RELEASE-1.0.6.md
+          cp android/app/build/outputs/apk/debug/app-debug.apk Quire-Android-1.0.7.apk
+          gh release create android-1.0.7 Quire-Android-1.0.7.apk --title "Quire Android 1.0.7" --notes-file android/RELEASE-1.0.7.md

@@ -1151,6 +1151,13 @@ html[data-theme="rain"] {
   padding-bottom: 42vh;
 }
 
+/* On a phone, focus hides the toolbar. The text has to move with the page,
+   not stay parked down the screen. */
+html[data-device="phone"] .paper-body.is-typewriter {
+  padding-top: 1.5rem;
+  padding-bottom: 2.5rem;
+}
+
 .boot-ritual,
 .boot-leaves {
   position: fixed;

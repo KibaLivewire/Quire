@@ -19,8 +19,8 @@ function run(cmd, args, env) {
   });
 }
 
-const ANDROID_VERSION_NAME = "1.0.6";
-const ANDROID_VERSION_CODE = 7;
+const ANDROID_VERSION_NAME = "1.0.7";
+const ANDROID_VERSION_CODE = 8;
 
 await run(process.execPath, [wrapper, "vite", "build"], {
   ...process.env,

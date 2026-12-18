@@ -207,6 +207,14 @@ export function NoteList({
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => {
+                const id = createNotebook("Untitled folder", null);
+                if (!id) toast.error("That folder could not be made.");
+              }}
+            >
+              New folder
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
                 if (listGate) {
                   toast.error("Unlock this folder first.");
                   return;

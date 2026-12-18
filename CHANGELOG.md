@@ -1,3 +1,16 @@
+# Quire Android 1.0.7 — The writing moves with the page
+
+Released 17 December 2026.
+
+Hiding the toolbar on a phone left the words where they were and opened a gap above them. A new folder could only be made inside Personal.
+
+- **The text follows the page.** Focus hides the toolbar, and the writing moves up with the sheet. It no longer sits in the middle of a blank page.
+- **New folder stands on its own.** The plus menu has New folder, which sits next to Personal, and New folder inside, which nests in the folder you have open.
+
+Play bundle: versionName `1.0.7`, versionCode `8`. Desktop package stays 1.9.126.
+
+---
+
 # Quire Android 1.0.6 — A page the width of the phone
 
 Released 17 December 2026.
