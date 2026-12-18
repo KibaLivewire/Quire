@@ -49,7 +49,7 @@ The signed file is:
 4. Finish the store listing, content rating, and target audience.
 5. Create a release (start with **Internal testing**), upload `app-release.aab`,
    and roll it out. The next upload must have a higher `versionCode`.
-   `npm run build:android` stamps versionName `1.0.4` and versionCode `5`.
+   `npm run build:android` stamps versionName `1.0.5` and versionCode `6`.
    The listing already on Play stays versionName `1.0.1`, versionCode `2`, until
    that bundle is uploaded. The desktop installer is a separate number. Do not
    copy the desktop number onto the Play listing.

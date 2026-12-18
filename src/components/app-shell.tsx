@@ -65,7 +65,7 @@ export function AppShell() {
   const hydrateFailed = useNotebookStore((s) => s.hydrateFailed);
   const [notebooksOpen, setNotebooksOpen] = useState(false);
   const [phone, setPhone] = useState(() => typeof window !== "undefined" && readDevice().kind === "phone");
-  const [mobileList, setMobileList] = useState(() => typeof window !== "undefined" && readDevice().kind === "phone");
+  const [phoneTab, setPhoneTab] = useState<"page" | "pages" | "desk">("page");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [booting, setBooting] = useState(true);
   const bootingRef = useRef(true);
@@ -198,7 +198,7 @@ export function AppShell() {
       if (meta && event.key.toLowerCase() === "n" && !event.shiftKey) {
         event.preventDefault();
         openRecipeChooser({ mode: "create" });
-        setMobileList(false);
+        setPhoneTab("page");
       }
       if (event.key === "Escape") {
         if (bootingRef.current) {
@@ -233,6 +233,12 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [setFocusMode, setPrefs]);
 
+  if (typeof document !== "undefined") {
+    const root = document.documentElement;
+    if (!phone) delete root.dataset.phoneTab;
+    else root.dataset.phoneTab = focusMode ? "page" : phoneTab;
+  }
+
   return (
     <TooltipProvider>
       <div className="quire-shell flex h-dvh flex-col overflow-hidden bg-paper text-ink">
@@ -241,20 +247,19 @@ export function AppShell() {
         </div>
         <div className="flex min-h-0 flex-1 overflow-hidden">
         <NotebookRail
-          className={cn("w-52 shrink-0", phone || focusMode ? "hidden" : "flex")}
+          className={cn("quire-rail w-full shrink-0 md:w-52", !phone && focusMode && "hidden")}
           onOpenSettings={() => setSettingsOpen(true)}
+          onSelect={() => {
+            if (phone) setPhoneTab("pages");
+          }}
         />
         <NoteList
-          className={cn(
-            "shrink-0",
-            phone ? "w-full" : "w-72",
-            phone ? (mobileList && !focusMode ? "flex" : "hidden") : focusMode ? "hidden" : "flex",
-          )}
-          onOpenNote={() => setMobileList(false)}
-          onOpenNotebooks={() => setNotebooksOpen(true)}
+          className={cn("quire-pages w-full shrink-0 md:w-72", !phone && focusMode && "hidden")}
+          onOpenNote={() => setPhoneTab("page")}
+          onOpenNotebooks={() => setPhoneTab("desk")}
         />
         {hydrateFailed ? (
-          <div className={cn("flex min-w-0 flex-1 flex-col items-center justify-center px-6 text-center", phone && mobileList && !focusMode && "hidden")}>
+          <div className="quire-editor flex min-w-0 flex-1 flex-col items-center justify-center px-6 text-center">
             <h2 className="font-display text-2xl font-semibold tracking-tight text-ink">The desk could not be read</h2>
             <p className="mt-2 max-w-sm text-pretty text-ink-muted">
               Close Quire and open it again. Do not keep typing — that would not be saved over the notebook already on this device.
@@ -262,15 +267,39 @@ export function AppShell() {
           </div>
         ) : hasHydrated ? (
         <EditorPane
-          className={cn("min-w-0 flex-1", phone && mobileList && !focusMode && "hidden")}
-          onBack={() => setMobileList(true)}
+          className="quire-editor min-w-0 flex-1"
+          onBack={() => setPhoneTab("pages")}
           onOpenSettings={() => setSettingsOpen(true)}
         />
         ) : (
-          <div className={cn("min-w-0 flex-1 bg-paper", phone && mobileList && "hidden")} />
+          <div className="quire-editor min-w-0 flex-1 bg-paper" />
         )}
         <QuillPanel />
         </div>
+        {phone && !focusMode ? (
+          <nav className="quire-phone-tabs grid shrink-0 grid-cols-3 border-t border-rule bg-paper-raised" aria-label="Open">
+            {(
+              [
+                ["page", "Page"],
+                ["pages", "Pages"],
+                ["desk", "Desk"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={cn(
+                  "py-2.5 text-sm",
+                  phoneTab === id ? "font-semibold text-ink" : "text-ink-subtle",
+                )}
+                aria-current={phoneTab === id ? "page" : undefined}
+                onClick={() => setPhoneTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        ) : null}
       </div>
 
       {booting ? (

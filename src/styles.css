@@ -1647,9 +1647,29 @@ html[data-device="phone"] .quire-menu-bar {
   height: 2.4rem;
 }
 
+html[data-device="phone"] .quire-rail,
+html[data-device="phone"] .quire-pages,
+html[data-device="phone"] .quire-editor {
+  display: none !important;
+}
+
+html[data-device="phone"][data-phone-tab="desk"] .quire-rail,
+html[data-device="phone"][data-phone-tab="pages"] .quire-pages,
+html[data-device="phone"][data-phone-tab="page"] .quire-editor {
+  display: flex !important;
+  width: 100%;
+  max-width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+html[data-device="phone"] .quire-phone-tabs {
+  min-height: 2.75rem;
+}
+
 html[data-device="phone"] [data-mobile-back],
 html[data-device="phone"] [aria-label="Folders"] {
-  display: inline-flex;
+  display: inline-flex !important;
 }
 
 html[data-device="phone"] .quire-empty {

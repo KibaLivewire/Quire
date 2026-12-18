@@ -1,3 +1,16 @@
+# Quire Android 1.0.5 — The page is the screen
+
+Released 17 December 2026.
+
+1.0.4 still kept the folder rail beside the writing, so a phone in either direction spent the screen on the desk. The page is the screen now. Pages and Desk are tabs.
+
+- **Page, Pages, and Desk are one at a time.** The writing is the whole screen. Pages is the list. Desk is the folders. A folder opens its pages. A page opens the writing.
+- **A handset stays a handset.** The shorter side of the screen decides, so a wide WebView report cannot put the folders back beside the page.
+
+Play bundle: versionName `1.0.5`, versionCode `6`. Desktop package stays 1.9.126.
+
+---
+
 # Quire Android 1.0.4 — The phone is one page
 
 Released 17 December 2026.

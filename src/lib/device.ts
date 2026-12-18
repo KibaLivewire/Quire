@@ -19,16 +19,19 @@ export function readDevice(): DeviceProfile {
   const height = window.innerHeight;
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const native = isNativeApp();
-  const shortSide = Math.min(width, height);
+  const layoutShort = Math.min(width, height);
+  const dpr = window.devicePixelRatio || 1;
+  const screenShort = Math.min(window.screen?.width || 0, window.screen?.height || 0);
+  const screenCss = screenShort > 0 ? screenShort / dpr : layoutShort;
+  // The WebView sometimes reports a desktop-sized window. The screen's
+  // shorter side, in CSS pixels, is still the handset.
+  const shortSide = Math.min(layoutShort, screenCss);
   const portrait = height >= width;
   let kind: DeviceKind = "desktop";
-  // Classify a native phone by its shorter side, not the side that happens
-  // to be on top. A landscape phone is still a phone; treating the wide
-  // side as a tablet applied a height-fit and the page zoomed all the way out.
-  if (native) {
-    if (shortSide < 560) kind = "phone";
-    else if (shortSide < 1000) kind = "tablet";
-  } else if (width < 768 || (coarse && shortSide < 520)) kind = "phone";
+  if (native || coarse) {
+    if (shortSide < 700) kind = "phone";
+    else if (layoutShort < 1100) kind = "tablet";
+  } else if (width < 768) kind = "phone";
   else if (width < 1100) kind = "tablet";
   return {
     kind,
