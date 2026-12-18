@@ -460,7 +460,7 @@ export function MenuBar({ onOpenSettings }: { onOpenSettings?: () => void }) {
             Quill
           </DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setPrefs({ zoom: Math.min(1.6, Math.round((prefs.zoom + 0.1) * 10) / 10) })}>
+          <DropdownMenuItem onSelect={() => setPrefs({ zoom: Math.min(3, Math.round((prefs.zoom + 0.1) * 10) / 10) })}>
             Zoom in
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setPrefs({ zoom: Math.max(0.7, Math.round((prefs.zoom - 0.1) * 10) / 10) })}>

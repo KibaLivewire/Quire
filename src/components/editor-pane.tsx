@@ -240,7 +240,7 @@ export function EditorPane({
               </Button>
             </div>
           ) : null}
-          <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+          <div className="quire-empty flex flex-1 flex-col items-center justify-center px-6 text-center">
             <h2 className="font-display text-2xl font-semibold tracking-tight text-ink">A blank desk</h2>
             <p className="mt-2 max-w-sm text-pretty text-ink-muted">
               Start a page in this notebook, or choose one from the list.
@@ -455,7 +455,7 @@ export function EditorPane({
           <Slider
             className="w-24"
             min={40}
-            max={160}
+            max={300}
             step={5}
             value={[zoomPct]}
             onValueChange={([value]) => setPrefs({ zoom: value / 100 })}
@@ -466,11 +466,11 @@ export function EditorPane({
             size="icon-sm"
             aria-label="Zoom in"
             className="size-8"
-            onClick={() => setPrefs({ zoom: Math.min(1.6, Math.round((prefs.zoom + 0.1) * 10) / 10) })}
+            onClick={() => setPrefs({ zoom: Math.min(3, Math.round((prefs.zoom + 0.1) * 10) / 10) })}
           >
             <Plus className="size-3.5" />
           </Button>
-          <span className="w-9 text-right tabular-nums">{zoomPct}%</span>
+          <span className="w-12 text-right tabular-nums">{zoomPct}%</span>
         </div>
         ) : (
           <span />

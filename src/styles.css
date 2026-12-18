@@ -1627,9 +1627,56 @@ html[data-focus-mode="true"][data-ink-only="true"] .paper-sheet {
   }
 }
 
+html[data-device="phone"] .quire-toolbar-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  max-height: 12svh;
+  padding-top: 0.15rem;
+  padding-bottom: 0.15rem;
+}
+
 html[data-device="phone"] .quire-toolbar-row button {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+}
+
+html[data-device="phone"] .quire-menu-bar {
+  height: 2.4rem;
+}
+
+html[data-device="phone"] .quire-empty {
+  justify-content: flex-start;
+  padding-top: 1.25rem;
+}
+
+/* Very tall phones: the chrome is a thin strip. The page keeps the screen. */
+@media (max-aspect-ratio: 9/17) {
+  html[data-device="phone"] .quire-menu-bar {
+    height: 2.15rem;
+  }
+  html[data-device="phone"] .quire-toolbar-row {
+    max-height: 8svh;
+  }
+  html[data-device="phone"] .quire-toolbar-row button {
+    min-width: 2rem;
+    min-height: 2rem;
+  }
+}
+
+/* A phone on its side is short. One row, still not most of the screen. */
+@media (orientation: landscape) and (max-height: 520px) {
+  html[data-device="phone"] .quire-menu-bar {
+    height: 2rem;
+  }
+  html[data-device="phone"] .quire-toolbar-row {
+    max-height: 28svh;
+  }
+  html[data-device="phone"] .quire-toolbar-row button {
+    min-width: 2.1rem;
+    min-height: 2rem;
+  }
 }
 
 html[data-device="phone"] .quire-shortcut {
@@ -1657,11 +1704,11 @@ html[data-native="true"] body {
   overflow: hidden;
 }
 html[data-native="true"] .quire-shell {
-  height: var(--app-height, 100dvh);
-  max-height: var(--app-height, 100dvh);
+  height: var(--app-height, 100%);
+  max-height: var(--app-height, 100%);
   margin-top: var(--app-offset, 0px);
 }
-html[data-native="true"][data-orientation="portrait"] .quire-desk {
+html[data-native="true"] .quire-desk {
   max-height: 100%;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;

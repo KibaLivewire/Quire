@@ -19,10 +19,17 @@ export function readDevice(): DeviceProfile {
   const height = window.innerHeight;
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const native = isNativeApp();
+  const shortSide = Math.min(width, height);
   const portrait = height >= width;
   let kind: DeviceKind = "desktop";
-  if ((native && portrait) || width < 768 || (native && width < 840)) kind = "phone";
-  else if (width < 1100 || (native && width < 1200)) kind = "tablet";
+  // Classify a native phone by its shorter side, not the side that happens
+  // to be on top. A landscape phone is still a phone; treating the wide
+  // side as a tablet applied a height-fit and the page zoomed all the way out.
+  if (native) {
+    if (shortSide < 560) kind = "phone";
+    else if (shortSide < 1000) kind = "tablet";
+  } else if (width < 768) kind = "phone";
+  else if (width < 1100) kind = "tablet";
   return {
     kind,
     native,
@@ -36,13 +43,16 @@ export function readDevice(): DeviceProfile {
 export function applyViewportBox() {
   if (typeof document === "undefined" || typeof window === "undefined") return;
   const view = window.visualViewport;
-  const height = Math.round(view?.height || window.innerHeight || 0);
-  const offset = Math.round(Math.max(0, view?.offsetTop || 0));
-  const inset = view ? Math.max(0, Math.round(window.innerHeight - view.height - view.offsetTop)) : 0;
+  const inner = Math.round(window.innerHeight || 0);
+  const viewH = Math.round(view?.height || 0);
+  const height = viewH > 0 && inner > 0 ? Math.min(viewH, inner) : viewH || inner;
+  const rawInset = view ? Math.max(0, Math.round(inner - view.height - (view.offsetTop || 0))) : 0;
+  const keyboard = rawInset > 48;
+  const offset = keyboard ? Math.round(Math.max(0, view?.offsetTop || 0)) : 0;
   const root = document.documentElement;
   if (height > 0) root.style.setProperty("--app-height", `${height}px`);
   root.style.setProperty("--app-offset", `${offset}px`);
-  root.style.setProperty("--keyboard-inset", `${inset}px`);
+  root.style.setProperty("--keyboard-inset", `${keyboard ? rawInset : 0}px`);
 }
 
 export function applyDevice(profile: DeviceProfile = readDevice()) {
@@ -68,7 +78,10 @@ export function pageFitScale(
   const gutter = kind === "phone" ? 20 : kind === "tablet" ? 36 : 56;
   const widthScale = (availWidth - gutter) / pageW;
   const heightScale = (availHeight - gutter) / pageH;
-  const raw = Math.min(widthScale, heightScale);
+  // A phone page is taller than the screen. Fitting the height makes the
+  // sheet unreadably small, and rotation makes that fit even smaller.
+  // Fit the width; the writer scrolls the rest.
+  const raw = kind === "phone" ? widthScale : Math.min(widthScale, heightScale);
   const cap = kind === "desktop" ? 1 : 1.08;
   const floor = kind === "phone" ? 0.22 : 0.28;
   if (!Number.isFinite(raw) || raw <= 0) return kind === "phone" ? 0.42 : 1;

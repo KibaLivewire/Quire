@@ -127,7 +127,11 @@ export async function initNativeShell() {
   await StatusBar.setOverlaysWebView({ overlay: false });
   await StatusBar.setBackgroundColor({ color: "#1a1714" });
   await StatusBar.setStyle({ style: Style.Dark });
-  await Keyboard.setResizeMode({ mode: KeyboardResize.Body });
+  await Keyboard.setResizeMode({ mode: KeyboardResize.Native }).catch(() => undefined);
+  const refit = () => window.dispatchEvent(new Event("resize"));
+  refit();
+  window.setTimeout(refit, 80);
+  window.setTimeout(refit, 400);
   App.addListener("backButton", ({ canGoBack }) => {
     const visible = (el: HTMLElement | null) => {
       if (!el) return false;

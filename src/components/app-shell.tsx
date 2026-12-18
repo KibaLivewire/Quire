@@ -40,9 +40,15 @@ export function AppShell() {
     window.addEventListener("orientationchange", onResize);
     const viewport = window.visualViewport;
     onResize();
+    const soon = window.setTimeout(onResize, 80);
+    const later = window.setTimeout(onResize, 400);
+    const frame = window.requestAnimationFrame(onResize);
     viewport?.addEventListener("resize", onResize);
     viewport?.addEventListener("scroll", onResize);
     return () => {
+      window.clearTimeout(soon);
+      window.clearTimeout(later);
+      window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("orientationchange", onResize);
       viewport?.removeEventListener("resize", onResize);
@@ -205,7 +211,7 @@ export function AppShell() {
       if (meta && (event.key === "=" || event.key === "+")) {
         event.preventDefault();
         const zoom = useNotebookStore.getState().prefs.zoom;
-        setPrefs({ zoom: Math.min(1.6, Math.round((zoom + 0.1) * 10) / 10) });
+        setPrefs({ zoom: Math.min(3, Math.round((zoom + 0.1) * 10) / 10) });
       }
       if (meta && event.key === "-") {
         event.preventDefault();
