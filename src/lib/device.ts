@@ -28,7 +28,7 @@ export function readDevice(): DeviceProfile {
   if (native) {
     if (shortSide < 560) kind = "phone";
     else if (shortSide < 1000) kind = "tablet";
-  } else if (width < 768) kind = "phone";
+  } else if (width < 768 || (coarse && shortSide < 520)) kind = "phone";
   else if (width < 1100) kind = "tablet";
   return {
     kind,
@@ -45,13 +45,16 @@ export function applyViewportBox() {
   const view = window.visualViewport;
   const inner = Math.round(window.innerHeight || 0);
   const viewH = Math.round(view?.height || 0);
-  const height = viewH > 0 && inner > 0 ? Math.min(viewH, inner) : viewH || inner;
   const rawInset = view ? Math.max(0, Math.round(inner - view.height - (view.offsetTop || 0))) : 0;
   const keyboard = rawInset > 48;
-  const offset = keyboard ? Math.round(Math.max(0, view?.offsetTop || 0)) : 0;
+  // A visual viewport of a few dozen pixels is what Android reports before
+  // the first real layout. Trusting it sizes the desk to the menu bar and
+  // leaves the rest of the phone black until the keyboard opens.
+  let height = inner || viewH;
+  if (viewH > 0 && inner > 0 && (keyboard || viewH >= inner * 0.55)) height = Math.min(viewH, inner);
   const root = document.documentElement;
   if (height > 0) root.style.setProperty("--app-height", `${height}px`);
-  root.style.setProperty("--app-offset", `${offset}px`);
+  root.style.setProperty("--app-offset", "0px");
   root.style.setProperty("--keyboard-inset", `${keyboard ? rawInset : 0}px`);
 }
 

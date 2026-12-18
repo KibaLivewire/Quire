@@ -1,3 +1,17 @@
+# Quire Android 1.0.4 — The phone is one page
+
+Released 17 December 2026.
+
+The desk on a phone was a black screen under the menu until the keyboard opened, and turning the phone sideways packed the folder rail, the page list, and the whole ink bar onto one screen. This build is the sideload APK. The Play listing is still 1.0.1 until that bundle is uploaded.
+
+- **The first screen is the page list.** A phone, upright or on its side, keeps one column. Folders stay behind the menu. The ink bar is one scrolling row, so the page has the rest of the screen.
+- **The desk fills the window before the keyboard.** A short visual viewport at launch no longer shrinks the shell to the menu bar.
+- **Turning the phone does not zoom the page out, and zoom goes to 300%.**
+
+Play bundle: versionName `1.0.4`, versionCode `5`. Desktop package stays 1.9.126.
+
+---
+
 # Quire 1.9.126 — The first screen still has the writing
 
 Released 14 December 2026.

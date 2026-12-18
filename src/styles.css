@@ -267,8 +267,9 @@ html[data-theme="rain"] {
 }
 
 .quire-shell {
-  height: calc(100dvh - var(--keyboard-inset, 0px));
-  max-height: calc(100dvh - var(--keyboard-inset, 0px));
+  height: var(--app-height, 100dvh);
+  min-height: 0;
+  max-height: var(--app-height, 100dvh);
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -1628,11 +1629,11 @@ html[data-focus-mode="true"][data-ink-only="true"] .paper-sheet {
 }
 
 html[data-device="phone"] .quire-toolbar-row {
-  flex-wrap: nowrap;
+  flex-wrap: nowrap !important;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
-  max-height: 12svh;
+  max-height: 2.75rem;
   padding-top: 0.15rem;
   padding-bottom: 0.15rem;
 }
@@ -1644,6 +1645,11 @@ html[data-device="phone"] .quire-toolbar-row button {
 
 html[data-device="phone"] .quire-menu-bar {
   height: 2.4rem;
+}
+
+html[data-device="phone"] [data-mobile-back],
+html[data-device="phone"] [aria-label="Folders"] {
+  display: inline-flex;
 }
 
 html[data-device="phone"] .quire-empty {
@@ -1699,14 +1705,15 @@ html[data-device="phone"] .quire-shell {
    let the letter scroll, instead of leaving the sheet below the fold. */
 html[data-native="true"],
 html[data-native="true"] body {
-  height: var(--app-height, 100%);
-  min-height: 0;
+  height: var(--app-height, 100dvh);
+  min-height: var(--app-height, 100dvh);
+  max-height: var(--app-height, 100dvh);
   overflow: hidden;
 }
 html[data-native="true"] .quire-shell {
-  height: var(--app-height, 100%);
-  max-height: var(--app-height, 100%);
-  margin-top: var(--app-offset, 0px);
+  height: var(--app-height, 100dvh);
+  max-height: var(--app-height, 100dvh);
+  margin-top: 0;
 }
 html[data-native="true"] .quire-desk {
   max-height: 100%;

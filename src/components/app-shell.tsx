@@ -15,7 +15,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { startAmbient, stopAmbient, toggleAmbientMute } from "@/lib/ambient";
 import { initNativeShell } from "@/lib/native";
 import { peekBoot } from "@/lib/boot-peek";
-import { applyDevice, applyViewportBox } from "@/lib/device";
+import { applyDevice, applyViewportBox, readDevice } from "@/lib/device";
 import { applyTheme } from "@/lib/theme";
 import { stopSharedReading } from "@/components/read-back-chip";
 import { getActiveEditor } from "@/lib/editor-commands";
@@ -35,6 +35,7 @@ export function AppShell() {
     const onResize = () => {
       applyDevice();
       applyViewportBox();
+      setPhone(readDevice().kind === "phone");
     };
     window.addEventListener("resize", onResize);
     window.addEventListener("orientationchange", onResize);
@@ -63,7 +64,8 @@ export function AppShell() {
   const hasHydrated = useNotebookStore((s) => s.hasHydrated);
   const hydrateFailed = useNotebookStore((s) => s.hydrateFailed);
   const [notebooksOpen, setNotebooksOpen] = useState(false);
-  const [mobileList, setMobileList] = useState(() => typeof window !== "undefined" && window.innerWidth < 768);
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && readDevice().kind === "phone");
+  const [mobileList, setMobileList] = useState(() => typeof window !== "undefined" && readDevice().kind === "phone");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [booting, setBooting] = useState(true);
   const bootingRef = useRef(true);
@@ -239,20 +241,20 @@ export function AppShell() {
         </div>
         <div className="flex min-h-0 flex-1 overflow-hidden">
         <NotebookRail
-          className={cn("hidden w-52 shrink-0 md:flex", focusMode && "md:hidden")}
+          className={cn("w-52 shrink-0", phone || focusMode ? "hidden" : "flex")}
           onOpenSettings={() => setSettingsOpen(true)}
         />
         <NoteList
           className={cn(
-            "w-full shrink-0 md:w-72",
-            focusMode && "md:hidden",
-            mobileList ? "flex" : "hidden md:flex",
+            "shrink-0",
+            phone ? "w-full" : "w-72",
+            phone ? (mobileList && !focusMode ? "flex" : "hidden") : focusMode ? "hidden" : "flex",
           )}
           onOpenNote={() => setMobileList(false)}
           onOpenNotebooks={() => setNotebooksOpen(true)}
         />
         {hydrateFailed ? (
-          <div className="flex min-w-0 flex-1 flex-col items-center justify-center px-6 text-center">
+          <div className={cn("flex min-w-0 flex-1 flex-col items-center justify-center px-6 text-center", phone && mobileList && !focusMode && "hidden")}>
             <h2 className="font-display text-2xl font-semibold tracking-tight text-ink">The desk could not be read</h2>
             <p className="mt-2 max-w-sm text-pretty text-ink-muted">
               Close Quire and open it again. Do not keep typing — that would not be saved over the notebook already on this device.
@@ -260,12 +262,12 @@ export function AppShell() {
           </div>
         ) : hasHydrated ? (
         <EditorPane
-          className={cn("min-w-0 flex-1", mobileList && "hidden md:flex")}
+          className={cn("min-w-0 flex-1", phone && mobileList && !focusMode && "hidden")}
           onBack={() => setMobileList(true)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
         ) : (
-          <div className={cn("min-w-0 flex-1 bg-paper", mobileList && "hidden md:flex")} />
+          <div className={cn("min-w-0 flex-1 bg-paper", phone && mobileList && "hidden")} />
         )}
         <QuillPanel />
         </div>
